@@ -71,6 +71,12 @@ jobs:
       - name: Nothing outside the known places can make a network call
         run: python scripts/check-network.py
 
+      # Two bugs of the same shape shipped in one evening: a screen and a button
+      # that called a function deleted along with the code around it. A browser
+      # only notices when a person clicks; this notices here.
+      - name: The page calls nothing it does not define
+        run: python scripts/check-page.py
+
       - name: Core build
         working-directory: core
         run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/midad-core.exe .

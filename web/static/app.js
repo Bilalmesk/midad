@@ -395,6 +395,41 @@ function showView(name) {
   document.querySelectorAll(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
 }
 
+// runBench asks the core to measure this machine on one file: the whole path,
+// stage by stage, on the computer that matters rather than on the builder's.
+function runBench(path) {
+  const id = ++nextId;
+  pending.set(id, { kind: "bench" });
+  send({ id, cmd: "bench", path, lang: state.lang, model: state.model, fast: state.fast });
+  $("bench-out").hidden = false;
+  $("bench-out").textContent = "Measuring\u2026";
+}
+
+// showBench prints the report in the window, because a person should not have to
+// open a file to find out how fast their own computer is.
+function showBench(r) {
+  const lines = [
+    `file: ${r.file}`,
+    `audio: ${r.audioS} s`,
+    `total: ${r.totalS} s  (${r.realTime}x real time)`,
+    `engine: ${r.engine}   threads: ${r.threads} of ${r.cores} cores   backend: ${r.backend || "cpu"}`,
+    `words: ${r.words}`,
+    "stages:",
+    ...(r.stages || []).map((s) => `  ${s.stage}: ${s.seconds} s`),
+  ];
+  // Deciding the language is its own line, because on a short file it can be
+  // most of the wait and it should not hide inside the total.
+  if (r.listens) {
+    const share = Math.round((r.detectPerAudio || 0) * 100);
+    lines.push(`language: ${r.listens} listen${r.listens === 1 ? "" : "s"}, ${r.detectS} s (${share}% of the audio)`);
+  }
+  if (r.note) lines.push(`note: ${r.note}`);
+  state.benchReport = lines.join("\n");
+  $("bench-out").hidden = false;
+  $("bench-out").textContent = state.benchReport;
+  $("btn-bench-save").hidden = false;
+}
+
 function toast(message, isError) {
   const el = $("toast");
   el.textContent = message;
