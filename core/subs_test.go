@@ -342,3 +342,49 @@ func TestNoLowConfidenceEverSelectsCohere(t *testing.T) {
 		}
 	}
 }
+
+// A second, longer listen is only worth taking when it changes the decision.
+// These are the measured pairs, plus the cases where it must be ignored.
+func TestSecondListen(t *testing.T) {
+	cases := []struct {
+		name           string
+		lang           string
+		prob           float64
+		lang2          string
+		prob2          float64
+		wantTaken      bool
+		wantLang       string
+		wantEngine     string
+		wantNoteHasSub string
+	}{
+		// Measured: Hebrew read as Arabic at 0.68 from 30 s, Hebrew at 0.65
+		// from 60 s. The second listen must win even though it is less sure,
+		// because Arabic is the magnet and the first answer pinned nothing.
+		{"hebrew rescued from arabic", "ar", 0.68, "he", 0.65, true, "he", "whisper", "Heard as he with 65% confidence"},
+		// Measured: Persian 0.31 then 0.64, same language, surer listen.
+		{"persian becomes pinnable", "fa", 0.31, "fa", 0.64, true, "fa", "whisper", "Heard as fa with 64% confidence"},
+		// A less sure second listen that names a new language does not win.
+		{"less sure second ignored", "sw", 0.35, "en", 0.20, false, "auto", "whisper", ""},
+		// Two listens that agree change nothing.
+		{"agreement changes nothing", "en", 0.35, "en", 0.35, false, "auto", "whisper", ""},
+		// Same language, less sure: keep the first.
+		{"surer first kept", "he", 0.65, "he", 0.60, false, "he", "whisper", ""},
+		// A different language that is surer than the first wins.
+		{"surer second wins", "sw", 0.35, "de", 0.95, true, "de", "whisper", ""},
+	}
+	for _, c := range cases {
+		r, ok := secondListen(c.lang, c.prob, c.lang2, c.prob2)
+		if ok != c.wantTaken {
+			t.Fatalf("%s: taken=%v want %v", c.name, ok, c.wantTaken)
+		}
+		if !ok {
+			continue
+		}
+		if r.Lang != c.wantLang || r.Engine != c.wantEngine {
+			t.Fatalf("%s: got %s/%s want %s/%s", c.name, r.Lang, r.Engine, c.wantLang, c.wantEngine)
+		}
+		if c.wantNoteHasSub != "" && !strings.Contains(r.Note, c.wantNoteHasSub) {
+			t.Fatalf("%s: note %q missing %q", c.name, r.Note, c.wantNoteHasSub)
+		}
+	}
+}

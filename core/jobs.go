@@ -268,6 +268,24 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 				// language-specific engine, and the output's script is checked
 				// against the language claimed.
 				r := decideRoute(lang, prob)
+				if r.Unsure {
+					// Thirty seconds is not always enough to tell the truth:
+					// measured, Hebrew came back as Arabic at 0.68 from 30 s
+					// and as Hebrew at 0.65 from 60 s, and Persian went from
+					// "Arabic" to "English" - both changes for the better. A
+					// second, longer listen only costs on the unsure path.
+					longer := filepath.Join(tmp, "probe60.wav")
+					if err := firstSeconds(ctx, req.Path, longer, 60); err == nil {
+						if lang2, prob2, err := detectLanguage(ctx, longer); err == nil {
+							// The rule for which listen wins lives in route.go
+							// with the other routing rules, where it is tested.
+							if r2, ok := secondListen(lang, prob, lang2, prob2); ok {
+								r = r2
+								job.set("detect", 19, "second listen: "+r2.Progress)
+							}
+						}
+					}
+				}
 				job.set("detect", 19, r.Progress)
 				req.Lang = r.Lang
 				detectedNote = r.Note

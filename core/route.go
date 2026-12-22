@@ -79,6 +79,36 @@ func decideRoute(lang string, prob float64) route {
 	}
 }
 
+// secondListen decides whether a longer, second listen replaces the first
+// answer. Pure, so the rule is tested without audio and without a model.
+//
+// It exists because thirty seconds is not always enough: measured on the
+// bundled base model, Hebrew read as Arabic at 0.68 from the first 30 s and as
+// Hebrew at 0.65 from 60 s, and Persian went from "Arabic" to a language worth
+// pinning. Both changes are for the better, and neither was visible at 30 s.
+func secondListen(lang string, prob float64, lang2 string, prob2 float64) (route, bool) {
+	first := decideRoute(lang, prob)
+	second := decideRoute(lang2, prob2)
+	// Two listens that decide the same thing gain nothing.
+	if second.Lang == first.Lang && second.Engine == first.Engine && second.Unsure == first.Unsure {
+		return route{}, false
+	}
+	if lang2 == lang {
+		// Same language, different confidence: believe the surer listen.
+		if prob2 > prob {
+			return second, true
+		}
+		return route{}, false
+	}
+	// A different language. Arabic is the magnet, so a second listen that
+	// disagrees with an Arabic first answer wins; otherwise the second answer
+	// has to be no less sure than the first to be taken.
+	if lang == "ar" || !second.Unsure || prob2 > prob {
+		return second, true
+	}
+	return route{}, false
+}
+
 // engineFor names the engine a language runs on. Every language without its own
 // engine runs on whisper.
 func engineFor(lang string) string {

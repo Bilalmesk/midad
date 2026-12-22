@@ -416,8 +416,11 @@ func detectLanguage(ctx context.Context, wav string) (string, float64, error) {
 	if wp == "" {
 		return "", 0, errText("whisper-cli is missing from this build")
 	}
+	// The bundled base model, not tiny: language detection is a classifier, and
+	// tiny called Hebrew "Arabic" at 0.68 where base called it Hebrew at 0.65.
+	// A better detector is worth its seconds on the unsure path.
 	model := ""
-	for _, name := range []string{"tiny", "base", "small", "medium"} {
+	for _, name := range []string{"base", "small", "medium", "tiny"} {
 		if p := modelPath(name); p != "" {
 			model = p
 			break
