@@ -27,8 +27,17 @@ BUILTINS = {
 }
 
 
+def strip_strings(src):
+    """Remove quoted text, so a word in a sentence is not mistaken for a call."""
+    src = re.sub(r"`(?:[^`\\]|\\.)*`", '""', src, flags=re.S)
+    src = re.sub(r"'(?:[^'\\\n]|\\.)*'", '""', src)
+    src = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', src)
+    return src
+
+
 def main():
-    src = open(APP, encoding="utf-8").read()
+    raw = open(APP, encoding="utf-8").read()
+    src = strip_strings(raw)
     html = open(HTML, encoding="utf-8").read()
 
     defined = set(re.findall(r"\bfunction\s+([A-Za-z_$][\w$]*)", src))
@@ -57,7 +66,7 @@ def main():
         bad.append(f"web/static/app.js:{line}: calls {name}(), which is not defined here")
 
     # every element the page reaches for has to exist
-    ids = set(re.findall(r'\$\("([\w-]+)"\)', src))
+    ids = set(re.findall(r'\$\("([\w-]+)"\)', raw))
     for i in sorted(ids):
         if f'id="{i}"' not in html:
             bad.append(f'web/static/app.js: looks for #{i}, which index.html does not have')

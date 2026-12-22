@@ -413,6 +413,10 @@ function showBench(r) {
     `audio: ${r.audioS} s`,
     `total: ${r.totalS} s  (${r.realTime}x real time)`,
     `engine: ${r.engine}   threads: ${r.threads} of ${r.cores} cores   backend: ${r.backend || "cpu"}`,
+    // Which decode ran, in words: the two settings differ by about a fifth of
+    // the time and by a word or two of accuracy, and a report that does not say
+    // which one it measured cannot be compared with another.
+    `decode: ${r.fast ? "cheap (one beam, one candidate)" : "default (5 beams, best of 5)"}`,
     `words: ${r.words}`,
     "stages:",
     ...(r.stages || []).map((s) => `  ${s.stage}: ${s.seconds} s`),
