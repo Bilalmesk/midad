@@ -82,18 +82,18 @@ window.__sard = function (data) {
   }
 };
 
-// What is known about each language we ship, said next to the dropdown. A
-// language with no entry is one we have measured nothing bad about; a language
-// with a caveat says it before the transcript is made, not after.
+// A line next to the dropdown, aimed at the choice rather than at the diagnosis:
+// the interface says what to do, the measurements live in docs/measurements.md.
+// A language with no entry needs no advice.
 const LANG_NOTES = {
-  ar: "Arabic runs on the Cohere engine, the best result we have.",
-  fa: "Persian: the script is right, the accuracy is poor with the bundled base model. Check the text before using it.",
-  he: "Hebrew: the script is right; accuracy on the base model is untested beyond one file.",
-  hi: "Hindi: detected reliably only sometimes, and untested for accuracy.",
-  uk: "Ukrainian: whisper's detector usually calls it Russian, so set it by hand.",
-  ur: "Urdu: whisper's detector usually calls it English, so set it by hand. The Arabic engine does not cover Urdu.",
-  tr: "Turkish: not covered by the Arabic engine; runs on whisper.",
-  sw: "Swahili: detected reliably only sometimes, and untested for accuracy.",
+  ar: "Runs on the Arabic engine, our most accurate result.",
+  fa: "Pick this rather than Auto. The bundled model gets the script right and the words roughly.",
+  he: "Pick this rather than Auto for the best Hebrew result.",
+  hi: "Pick this rather than Auto for the best Hindi result.",
+  uk: "Pick this rather than Auto for the best Ukrainian result.",
+  ur: "Pick this rather than Auto for the best Urdu result.",
+  tr: "Pick this rather than Auto. Runs on whisper, not the Arabic engine.",
+  sw: "Pick this rather than Auto for the best Swahili result.",
 };
 
 function showLangHint() {
