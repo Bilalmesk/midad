@@ -15,6 +15,7 @@
     <MediaTemplate EmbedCab="yes" />
 
     <ui:WixUI Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <WixVariable Id="WixUILicenseRtf" Value="packaging\license.rtf" />
 
     <StandardDirectory Id="LocalAppDataFolder">
