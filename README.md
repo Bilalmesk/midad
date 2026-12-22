@@ -129,6 +129,15 @@ behind it, and the files that were wrong are named rather than only counted.
 | **All** | **60** | **55** | **92%** | |
 <!-- END bench -->
 
+Three things were tried on the speed, and two of them were rejected on the
+numbers rather than on taste. Removing silence before the model sees it saves
+time and loses words - cutting one second out of thirty lost six to nine of
+them, because whisper uses the pauses to decide where sentences end. A cheaper
+decode is 15 to 19 per cent faster and gets a word and a web address wrong, so
+it is a switch in Settings, off by default, with that cost written next to it.
+What is left is the machine: threads and the backend, which the app now reports
+so your own export can measure them.
+
 **What it does not prove.** The audio is studio-recorded course material: one
 voice at a time, no background noise, no accents, no crosstalk, no one talking
 over anyone. A noisy interview is a harder test than any file here, and real

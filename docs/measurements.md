@@ -227,6 +227,43 @@ on this machine, and the smallest one loses sentence punctuation; a smaller
 download is not worth slower and worse. The speed work is threads, not
 compression.
 
+## Silence trimming, and why it does not ship
+
+The idea was cheap: remove silence before the model sees it, and there is less
+audio to decode. Measured on the same clips with the same model, cutting pauses
+saves time and loses words.
+
+| Clip | Setting | Audio before | Audio after | Time before | Time after | Words |
+| --- | --- | --- | --- | --- | --- | --- |
+| Spanish, 30 s | every gap over 0.4 s below -35 dB | 30.0 s | 25.6 s | 69 s | 36 s | **last sentence lost**, three runs of three |
+| Spanish, 30 s | every gap over 1.0 s below -50 dB | 30.0 s | 29.9 s | 70 s | 70 s | differs slightly; nothing saved |
+| Spanish, 30 s | every gap over 0.5 s below -45 dB | 30.0 s | 28.9 s | 30.4 s | 16.1 s | **34 words became 25** |
+| German, 30 s | every gap over 0.5 s below -45 dB | 30.0 s | 29.1 s | 31.8 s | 29.4 s | **43 words became 37** |
+
+The last two are the interesting rows: cutting one second out of thirty lost six
+to nine words. The pauses are not empty time to whisper - it uses them to decide
+where a sentence ends, so removing them changes the segmentation and the model
+drops content. A transcriber that silently loses a sentence is worse than a slow
+one, because the person never learns which file it happened on.
+
+So silence trimming is not a lever on this material. What would make it one is a
+model that takes silence as input rather than a filter that removes it, or a
+decode that is told where the gaps were. Until then, the honest answer is that
+the speed work is threads, the backend and the decode settings.
+
+## The decode settings, measured
+
+One thread, whisper base, the same 30 s Spanish clip, three runs per row:
+
+| Setting | Time | Transcript |
+| --- | --- | --- |
+| defaults (`-bs 5 -bo 5`) | 69, 70, 69 s | baseline |
+| cheap decode (`-bs 1 -bo 1`) | 56 s, and 58.5 s through the core | one extra word and a mangled web address |
+
+The cheap decode is 15 to 19 per cent faster and it costs accuracy, so it is a
+switch in Settings that is off by default, with that cost written next to it,
+rather than a default that quietly makes transcripts worse.
+
 ## What is not measured yet
 
 - Arabic WER on real recordings rather than synthetic speech.
