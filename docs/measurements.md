@@ -113,6 +113,43 @@ time, no overlap. A noisy interview is a harder test than any of these files.
 The whole corpus is about two hours of audio, which is two and a half hours of
 compute on this machine; four lessons were affordable, a hundred were not.
 
+## Language detection, and the language it guesses wrong
+
+The first thirty seconds of each 50LANGUAGES lesson, whisper's own
+detect-and-exit (`-dl`, tiny model). This is what decides which engine runs, so
+a wrong guess is not cosmetic.
+
+| File | Detected | Confidence | Right? |
+| --- | --- | --- | --- |
+| Arabic ARAR001 | ar | 0.97 | yes |
+| Persian FAFA001 | **ar** | 0.64 | no |
+| Persian FAFA010 | fa | 0.31 | unsure |
+| Persian FAFA050 | fa | 0.91 | yes |
+| Hebrew HEHE001 | **ar** | 0.68 | no |
+| Hindi HIHI001 | hi | 0.64 | yes, low |
+| Hindi HIHI050 | hi | 0.91 | yes |
+| Urdu URUR001 | **en** | 0.28 | no |
+| Ukrainian UKUK001 | **ru** | 0.23 | no |
+| Turkish TRTR001 | tr | not measured | |
+| Spanish ESES001 | es | 0.84 | yes |
+| Portuguese PTPT001 | pt | 0.92 | yes |
+| German DEDE001 | de | 0.99 | yes |
+| Japanese JAJA001 / 050 | ja | 0.96 / 0.99 | yes |
+| Chinese ZHZH001 / 050 | zh | 0.94 / 0.99 | yes |
+| Swahili SWSW001 | sw | 0.35 | unsure |
+
+The pattern that matters: **Arabic is where the right-to-left languages land.**
+Persian and Hebrew both came back as Arabic, at 0.64 and 0.68, which is high
+enough that a single 0.5 threshold would have sent Persian audio to the Arabic
+engine and produced fluent-looking Arabic words that are not Persian.
+
+Two bars now, from this data: 0.75 to believe a language at all, and 0.90 to send
+audio to the Arabic engine (real Arabic scores 0.97, so nothing genuine is lost).
+Below the bar the app says in the transcript that the guess was unsure and lets
+whisper decide per window. On top of that, `scriptMismatch` reads the finished
+text and reports Persian (پ چ ژ گ) or Hebrew letters in a transcript labelled
+Arabic, because the output is the last place that mistake can be caught.
+
 ## What is not measured yet
 
 - Arabic WER on real recordings rather than synthetic speech.

@@ -265,17 +265,25 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		probe := filepath.Join(tmp, "probe.wav")
 		if err := firstSeconds(ctx, req.Path, probe, 30); err == nil {
 			if lang, prob, err := detectLanguage(ctx, probe); err == nil {
-				// A guess with no confidence behind it is not a language. Below
-				// half, whisper decides per window and the transcript says the
-				// guess was unsure, rather than pinning a wrong language and
-				// producing confident nonsense in it.
-				if prob > 0 && prob < 0.5 {
+				// A guess is not a language until it has confidence behind it.
+				// Measured on the 50LANGUAGES course: real Arabic scores 0.97,
+				// but Persian scores 0.64 and Hebrew 0.68 AS ARABIC, because
+				// they share the script. A silent wrong pick is the worst
+				// failure this app can have, so the bar for pinning a language
+				// is 0.75 and the bar for sending audio to the Arabic engine is
+				// 0.90.
+				switch {
+				case prob >= pinThreshold && (lang != "ar" || prob >= cohereThreshold):
+					job.set("detect", 19, fmt.Sprintf("detected %s (%.0f%%)", lang, prob*100))
+					req.Lang = lang
+				case lang == "ar":
+					job.set("detect", 19, fmt.Sprintf("sounds Arabic but only %.0f%% sure; using whisper", prob*100))
+					detectedNote = fmt.Sprintf("This sounded Arabic with only %.0f%% confidence, so whisper transcribed it instead of the Arabic engine. If the text looks wrong, set the language by hand.", prob*100)
+					req.Lang = "auto"
+				default:
 					job.set("detect", 19, fmt.Sprintf("not sure this is %s (%.0f%%); letting the model decide", lang, prob*100))
 					detectedNote = fmt.Sprintf("The language was not clear: the closest guess was %s at %.0f%% confidence. Check the text, and set the language if it looks wrong.", lang, prob*100)
 					req.Lang = "auto"
-				} else {
-					job.set("detect", 19, fmt.Sprintf("detected %s (%.0f%%)", lang, prob*100))
-					req.Lang = lang
 				}
 			}
 		}
@@ -349,6 +357,15 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	if detectedNote != "" {
 		tr.Note = detectedNote
 	}
+	// The output itself can contradict the label: Persian or Hebrew written in
+	// Arabic letters is the failure this app must never ship quietly.
+	if note := scriptMismatch(tr.Lang, tr.Text); note != "" {
+		if tr.Note != "" {
+			tr.Note += " " + note
+		} else {
+			tr.Note = note
+		}
+	}
 	tr.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	tr.ElapsedMs = int(time.Since(started).Milliseconds())
 	if media.Duration > 0 {
@@ -361,6 +378,14 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	}
 	job.finish(tr)
 }
+
+// The two bars a language guess has to clear: one to be believed, a higher one
+// to send audio to the Arabic engine, because Arabic is what Persian and Hebrew
+// are mistaken for.
+const (
+	pinThreshold    = 0.75
+	cohereThreshold = 0.90
+)
 
 // isArabic is the engine switch: Arabic runs on Cohere, everything else on
 // whisper.

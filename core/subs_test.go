@@ -276,3 +276,20 @@ func TestWrapLinesBalancesTwoLines(t *testing.T) {
 		t.Fatalf("lines are lopsided (%d vs %d runes): %q", len([]rune(lines[0])), len([]rune(lines[1])), out)
 	}
 }
+
+func TestScriptMismatchCatchesPersianAndHebrew(t *testing.T) {
+	persian := "این یک آزمایش است که پ چ ژ گ دارد"
+	if note := scriptMismatch("ar", persian); note == "" {
+		t.Fatal("Persian letters in an Arabic transcript should be reported")
+	}
+	hebrew := "זה מבחן בעברית עם אותיות"
+	if note := scriptMismatch("ar", hebrew); note == "" {
+		t.Fatal("Hebrew letters in an Arabic transcript should be reported")
+	}
+	if note := scriptMismatch("ar", "شكرا لحضوركم هذا الاجتماع"); note != "" {
+		t.Fatalf("clean Arabic should not be reported: %q", note)
+	}
+	if note := scriptMismatch("fa", "پ چ ژ گ"); note != "" {
+		t.Fatal("Persian text labelled Persian is fine")
+	}
+}

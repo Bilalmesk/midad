@@ -374,6 +374,32 @@ func dtwPreset(file string) string {
 	return ""
 }
 
+// scriptMismatch reports text that is not in the script its language claims.
+// Persian and Hebrew both come back as Arabic from the detector, so the text is
+// the last place the mistake can be caught.
+func scriptMismatch(lang, text string) string {
+	if !strings.HasPrefix(strings.ToLower(lang), "ar") {
+		return ""
+	}
+	persian, hebrew := 0, 0
+	for _, r := range text {
+		switch r {
+		case '\u067e', '\u0686', '\u0698', '\u06af': // پ چ ژ گ
+			persian++
+		}
+		if r >= '\u0590' && r <= '\u05FF' {
+			hebrew++
+		}
+	}
+	if persian >= 3 {
+		return "The text uses Persian letters (پ چ ژ گ), so this is probably Persian read as Arabic. Set the language to Persian."
+	}
+	if hebrew >= 3 {
+		return "The text uses Hebrew letters, so this is probably Hebrew read as Arabic. Set the language to Hebrew."
+	}
+	return ""
+}
+
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
