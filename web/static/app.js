@@ -82,6 +82,27 @@ window.__sard = function (data) {
   }
 };
 
+// What is known about each language we ship, said next to the dropdown. A
+// language with no entry is one we have measured nothing bad about; a language
+// with a caveat says it before the transcript is made, not after.
+const LANG_NOTES = {
+  ar: "Arabic runs on the Cohere engine, the best result we have.",
+  fa: "Persian: the script is right, the accuracy is poor with the bundled base model. Check the text before using it.",
+  he: "Hebrew: the script is right; accuracy on the base model is untested beyond one file.",
+  hi: "Hindi: detected reliably only sometimes, and untested for accuracy.",
+  uk: "Ukrainian: whisper's detector usually calls it Russian, so set it by hand.",
+  ur: "Urdu: whisper's detector usually calls it English, so set it by hand. The Arabic engine does not cover Urdu.",
+  tr: "Turkish: not covered by the Arabic engine; runs on whisper.",
+  sw: "Swahili: detected reliably only sometimes, and untested for accuracy.",
+};
+
+function showLangHint() {
+  const el = $("lang-hint");
+  if (!el) return;
+  el.textContent = LANG_NOTES[state.lang] || "";
+  el.hidden = !LANG_NOTES[state.lang];
+}
+
 // The language a person picked for a kind of file is remembered, so a folder of
 // Arabic recordings does not ask again for every one of them.
 function rememberLanguage(path, lang) {
@@ -492,11 +513,13 @@ function wire() {
   $("sel-lang").onchange = (e) => {
     state.lang = e.target.value;
     try { localStorage.setItem("sard.lang", state.lang); } catch {}
+    showLangHint();
   };
   try {
     const saved = localStorage.getItem("sard.lang");
     if (saved) { state.lang = saved; $("sel-lang").value = saved; }
   } catch {}
+  showLangHint();
   $("sel-model").onchange = (e) => { state.model = e.target.value; };
   document.querySelectorAll("#seg-chars button").forEach((b) => {
     b.onclick = () => {

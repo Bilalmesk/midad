@@ -364,9 +364,9 @@ func TestSecondListen(t *testing.T) {
 		// Measured: Hebrew read as Arabic at 0.68 from 30 s, Hebrew at 0.65
 		// from 60 s. The second listen must win even though it is less sure,
 		// because Arabic is the magnet and the first answer pinned nothing.
-		{"hebrew rescued from arabic", "ar", 0.68, "he", 0.65, true, "he", "whisper", "Heard as he with 65% confidence"},
+		{"hebrew rescued from arabic", "ar", 0.68, "he", 0.65, true, "he", "whisper", "Hebrew, detected at 65% confidence"},
 		// Measured: Persian 0.31 then 0.64, same language, surer listen.
-		{"persian becomes pinnable", "fa", 0.31, "fa", 0.64, true, "fa", "whisper", "Heard as fa with 64% confidence"},
+		{"persian becomes pinnable", "fa", 0.31, "fa", 0.64, true, "fa", "whisper", "Persian, detected at 64% confidence"},
 		// A less sure second listen that names a new language does not win.
 		{"less sure second ignored", "sw", 0.35, "en", 0.20, false, "auto", "whisper", ""},
 		// Two listens that agree change nothing.
@@ -475,5 +475,23 @@ func TestLadderEscalatesOnlyWhenUnsure(t *testing.T) {
 		if got := decideRoute(c.lang, c.prob).Unsure; got != c.escalate {
 			t.Fatalf("%s at %.2f: escalate=%v want %v", c.lang, c.prob, got, c.escalate)
 		}
+	}
+}
+
+// A language the person chose is stated as theirs, and the code never leaks into
+// the note.
+func TestChosenLanguageNote(t *testing.T) {
+	if got := chosenNote("fa"); got != "Persian, set by you." {
+		t.Fatalf("chosen fa: %q", got)
+	}
+	if got := chosenNote("ar"); got != "Arabic, set by you." {
+		t.Fatalf("chosen ar: %q", got)
+	}
+	if got := chosenNote("auto"); got != "" {
+		t.Fatalf("auto must not claim a choice: %q", got)
+	}
+	// An unknown code is shown as itself rather than hidden.
+	if got := chosenNote("xx"); got != "xx, set by you." {
+		t.Fatalf("unknown code: %q", got)
 	}
 }

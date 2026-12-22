@@ -271,7 +271,10 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		job.fail(errText("the " + req.Model + " model is not downloaded yet"))
 		return
 	}
+	// A language the person chose is stated as theirs, not as a guess: the
+	// transcript should never read as if the app decided something they did.
 	detectedNote := ""
+	detectedNote = chosenNote(req.Lang)
 	// Which engine runs is the route's decision, not the language's: Arabic
 	// guessed with low confidence is pinned to whisper, and only a confident
 	// Arabic guess reaches the engine that can do nothing else.
@@ -383,6 +386,16 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		return
 	}
 	job.finish(tr)
+}
+
+// chosenNote is what the transcript says when the person set the language
+// themselves. It names it as theirs: the app should never read as if it decided
+// something they decided.
+func chosenNote(lang string) string {
+	if lang == "" || lang == "auto" {
+		return ""
+	}
+	return langName(lang) + ", set by you."
 }
 
 // isArabic is the engine switch: Arabic runs on Cohere, everything else on

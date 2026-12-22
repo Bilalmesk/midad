@@ -33,6 +33,26 @@ const (
 	engineThreshold = 0.90
 )
 
+// langNames are the languages the app ships, by their own names in Latin
+// letters. A note that says "fa" is a note nobody can read; the same note saying
+// "Persian" is one a person can act on.
+var langNames = map[string]string{
+	"ar": "Arabic", "de": "German", "en": "English", "es": "Spanish",
+	"fa": "Persian", "fr": "French", "he": "Hebrew", "hi": "Hindi",
+	"it": "Italian", "ja": "Japanese", "nl": "Dutch", "pl": "Polish",
+	"pt": "Portuguese", "ru": "Russian", "sw": "Swahili", "tr": "Turkish",
+	"uk": "Ukrainian", "ur": "Urdu", "zh": "Chinese",
+}
+
+// langName is the language in words, for a note a person reads. An unknown code
+// is shown as itself rather than hidden.
+func langName(code string) string {
+	if n, ok := langNames[code]; ok {
+		return n
+	}
+	return code
+}
+
 // route is what the app decided to do about a detected language.
 type route struct {
 	Lang     string // the language to pin, or "auto" to let the model decide
@@ -68,16 +88,16 @@ func decideRoute(lang string, prob float64) route {
 			Engine:   "whisper",
 			Unsure:   true,
 			Progress: "sounds Arabic, " + pct(prob) + " sure; whisper, told Arabic",
-			Note:     "This sounded Arabic with only " + pct(prob) + " confidence, so whisper transcribed it as Arabic rather than using the Arabic engine. If the text looks wrong, set the language by hand.",
+			Note:     "Arabic, detected at " + pct(prob) + " confidence, so whisper transcribed it rather than the Arabic engine. If the text looks wrong, set the language by hand.",
 		}
 	case prob >= pinThreshold:
 		// Not Arabic, and the guess is worth telling whisper. The note is the
 		// whole compensation for pinning, so it names the language and the
 		// confidence a person can judge.
-		r := route{Lang: lang, Engine: "whisper", Progress: "heard as " + lang + " (" + pct(prob) + ")"}
+		r := route{Lang: lang, Engine: "whisper", Progress: "heard as " + langName(lang) + " (" + pct(prob) + ")"}
 		if prob < confidentThreshold {
 			r.Unsure = true
-			r.Note = "Heard as " + lang + " with " + pct(prob) + " confidence, so it was transcribed as " + lang + ". If the text looks wrong, set the language by hand."
+			r.Note = langName(lang) + ", detected at " + pct(prob) + " confidence, so it was transcribed as " + langName(lang) + ". If the text looks wrong, set the language by hand."
 		}
 		return r
 	default:
@@ -85,8 +105,8 @@ func decideRoute(lang string, prob float64) route {
 			Lang:     "auto",
 			Engine:   "whisper",
 			Unsure:   true,
-			Progress: "not sure this is " + lang + " (" + pct(prob) + "); letting the model decide",
-			Note:     "The language was not clear: the closest guess was " + lang + " at " + pct(prob) + " confidence. Check the text, and set the language if it looks wrong.",
+			Progress: "not sure this is " + langName(lang) + " (" + pct(prob) + "); letting the model decide",
+			Note:     "The language was not clear: the closest guess was " + langName(lang) + " at " + pct(prob) + " confidence. Check the text, and set the language if it looks wrong.",
 		}
 	}
 }
