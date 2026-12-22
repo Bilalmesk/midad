@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -67,7 +68,30 @@ func runBench(path, lang, model string) (map[string]any, error) {
 		"words":     countWords(tr),
 		"firstLine": firstLine(tr.Text),
 		"note":      tr.Note,
+		// A speed number without these is not comparable to anything, including
+		// a later version of itself.
+		"app":   appVersion,
+		"os":    runtime.GOOS + "/" + runtime.GOARCH,
+		"cores": runtime.NumCPU(),
+		"quant": quantOf(tr.Model),
 	}, nil
+}
+
+// quantOf names the weight format from the file it came from, so a report says
+// which quant produced the number.
+func quantOf(model string) string {
+	if model == "" {
+		return "unknown"
+	}
+	for _, q := range []string{"Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "F16"} {
+		if strings.Contains(strings.ToUpper(model), q) {
+			return q
+		}
+	}
+	if strings.HasPrefix(model, "ggml-") {
+		return "whisper f16"
+	}
+	return "unknown"
 }
 
 func countWords(tr Transcript) int {
