@@ -225,3 +225,54 @@ func TestArabicCommaSplits(t *testing.T) {
 		t.Fatalf("first cue should end at the comma, got %q", cues[0].Text)
 	}
 }
+
+// A caption may be two lines, but it may never lose a word or move one: the
+// bug this replaced moved a word to the other line, and on screen the result
+// still read as correct Arabic. Every case compares against the word list that
+// went in, never against a string typed into the test.
+func TestWrapLinesKeepsEveryWordInOrder(t *testing.T) {
+	cases := []struct {
+		text     string
+		maxChars int
+	}{
+		{"شكرا لحضوركم هذا الاجتماع البند الاول انتهى فريق البرمجة من", 30},
+		{"شكرا لحضوركم هذا الاجتماع البند الاول انتهى فريق البرمجة من", 42},
+		{"Thanks for joining the call today, before we start, a quick note that the recording is on", 42},
+		{"one", 42},
+		{"two words", 42},
+		{"a b c d e f g h i j k l m n o p q r s t", 20},
+		{"الاجتماع", 5},
+	}
+	for _, c := range cases {
+		want := strings.Fields(c.text)
+		got := strings.Fields(strings.ReplaceAll(wrapLines(c.text, c.maxChars), "\n", " "))
+		if len(got) != len(want) {
+			t.Fatalf("%q at %d: %d words in, %d words out: %q", c.text, c.maxChars, len(want), len(got), got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%q at %d: word %d is %q, was %q (order changed)", c.text, c.maxChars, i, got[i], want[i])
+			}
+		}
+		lines := strings.Split(wrapLines(c.text, c.maxChars), "\n")
+		if len(lines) > 2 {
+			t.Fatalf("%q at %d: %d lines: %q", c.text, c.maxChars, len(lines), lines)
+		}
+	}
+}
+
+func TestWrapLinesBalancesTwoLines(t *testing.T) {
+	text := "شكرا لحضوركم هذا الاجتماع البند الاول انتهى فريق البرمجة من"
+	out := wrapLines(text, 30)
+	lines := strings.Split(out, "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected two lines, got %d: %q", len(lines), out)
+	}
+	d := len([]rune(lines[0])) - len([]rune(lines[1]))
+	if d < 0 {
+		d = -d
+	}
+	if d > 10 {
+		t.Fatalf("lines are lopsided (%d vs %d runes): %q", len([]rune(lines[0])), len([]rune(lines[1])), out)
+	}
+}

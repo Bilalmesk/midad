@@ -162,41 +162,44 @@ func wrapCue(from, to int, text string, maxChars int) Cue {
 	return Cue{From: from, To: to, Text: wrapLines(text, maxChars)}
 }
 
-// wrapLines breaks a caption into at most two lines of about maxChars each,
-// splitting between words: Arabic is never split inside a word, because that
-// breaks the shaping of the letters around the break.
+// wrapLines breaks a caption into two balanced lines, splitting between words:
+// Arabic is never split inside a word, because that breaks the shaping of the
+// letters around the break.
 //
-// It packs greedily and never reorders: a caption whose words do not fit in two
-// lines stays on one long line, which is ugly but honest. The balanced two-line
-// version that replaced this is being debugged, because it moved a word from one
-// line to the other and a subtitle with the words in the wrong order is worse
-// than a long one.
+// The split point is chosen between words and the two lines are the prefix and
+// the suffix of the same word list, so a word can neither be lost nor moved.
+// TestWrapLinesKeepsEveryWordInOrder proves that for every case it is given,
+// because the failure only appears at particular word lengths and is invisible
+// when you read the result on a screen.
 func wrapLines(text string, maxChars int) string {
 	words := strings.Fields(text)
 	if len(words) == 0 {
 		return ""
 	}
-	var lines []string
-	cur := ""
-	for _, w := range words {
-		if cur == "" {
-			cur = w
-			continue
+	joined := strings.Join(words, " ")
+	if len([]rune(joined)) <= maxChars || len(words) == 1 {
+		return joined
+	}
+	total := len([]rune(joined))
+	best, bestDiff, n := -1, 1<<30, 0
+	for i := 0; i < len(words)-1; i++ {
+		if i == 0 {
+			n = len([]rune(words[0]))
+		} else {
+			n += 1 + len([]rune(words[i]))
 		}
-		if len([]rune(cur))+1+len([]rune(w)) <= maxChars {
-			cur += " " + w
-			continue
+		diff := 2*n - total
+		if diff < 0 {
+			diff = -diff
 		}
-		lines = append(lines, cur)
-		cur = w
+		if diff < bestDiff {
+			bestDiff, best = diff, i
+		}
 	}
-	if cur != "" {
-		lines = append(lines, cur)
+	if best < 0 {
+		return joined
 	}
-	if len(lines) > 2 {
-		return strings.Join(words, " ")
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(words[:best+1], " ") + "\n" + strings.Join(words[best+1:], " ")
 }
 
 // isRTL reports whether a rune belongs to a right-to-left script.
