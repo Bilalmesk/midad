@@ -152,6 +152,14 @@ func handle(req Request, jobs *jobQueue) {
 		}
 		reply(map[string]any{"job": job.ID, "queued": jobs.positionOf(job.ID)})
 
+	case "bench":
+		r, err := runBench(req.Path, req.Lang, req.Model)
+		if err != nil {
+			fail(err)
+			return
+		}
+		reply(r)
+
 	case "models":
 		reply(modelStatus())
 

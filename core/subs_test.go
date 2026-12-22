@@ -293,3 +293,48 @@ func TestScriptMismatchCatchesPersianAndHebrew(t *testing.T) {
 		t.Fatal("Persian text labelled Persian is fine")
 	}
 }
+
+// The invariant, tested without the corpus: the numbers in this table are the
+// ones the 50LANGUAGES lessons actually produced.
+func TestRouteNeverSendsUncertainAudioToALanguageEngine(t *testing.T) {
+	cases := []struct {
+		lang string
+		prob float64
+		want string // engine
+		note bool
+	}{
+		{"ar", 0.97, "cohere", false},  // real Arabic
+		{"ar", 0.68, "whisper", true},  // Hebrew read as Arabic
+		{"fa", 0.64, "whisper", true},  // Persian read as Arabic
+		{"fa", 0.91, "whisper", false}, // Persian, believed, but no Persian engine
+		{"he", 0.68, "whisper", true},
+		{"sw", 0.35, "whisper", true},
+		{"en", 0.98, "whisper", false},
+		{"ar", 0.899, "whisper", true},
+		{"ar", 0.90, "cohere", false},
+	}
+	for _, c := range cases {
+		r := decideRoute(c.lang, c.prob)
+		if r.Engine != c.want {
+			t.Fatalf("%s at %.3f chose %s, want %s", c.lang, c.prob, r.Engine, c.want)
+		}
+		if (r.Note != "") != c.note {
+			t.Fatalf("%s at %.3f: note %q, want note=%v", c.lang, c.prob, r.Note, c.note)
+		}
+		if r.Engine != "whisper" && r.Lang == "auto" {
+			t.Fatalf("%s at %.3f: a language engine needs a pinned language", c.lang, c.prob)
+		}
+	}
+}
+
+// The property behind the table: whatever the language, nothing below the engine
+// bar reaches a language-specific engine.
+func TestNoLowConfidenceEverSelectsCohere(t *testing.T) {
+	for _, lang := range []string{"ar", "fa", "he", "ur", "tr", "en", "hi", "uk", "sw", "zh", "ja"} {
+		for p := 0.0; p < 0.90; p += 0.01 {
+			if r := decideRoute(lang, p); r.Engine == "cohere" {
+				t.Fatalf("%s at %.2f reached the Arabic engine", lang, p)
+			}
+		}
+	}
+}

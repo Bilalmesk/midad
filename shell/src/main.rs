@@ -39,6 +39,17 @@ fn main() {
         println!("sard {VERSION}");
         return;
     }
+    // `--bench <file>` runs the whole path once and prints where the time went,
+    // so a speed number can be produced on the machine that matters: the user's.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--bench") {
+        if let Some(path) = args.get(i + 1) {
+            std::process::exit(run_bench_cli(path));
+        }
+        eprintln!("usage: sard-shell.exe --bench <file>");
+        std::process::exit(2);
+    }
+
     // The builder's proof line, printed by the built app: it provisions this
     // computer's key and reads GET /wallet for real.
     if std::env::var_os("PUBLIK_SELF_TEST").is_some() {
@@ -129,6 +140,57 @@ fn main() {
             _ => {}
         }
     });
+}
+
+/// run_bench_cli asks the core for a benchmark and prints it. The core does the
+/// work; this only carries the answer to the console, because the point of the
+/// flag is a number on the user's own machine, not a window.
+fn run_bench_cli(path: &str) -> i32 {
+    use std::io::{BufRead, BufReader, Write};
+    let mut child = match Command::new(core_path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("the transcription core could not start: {e}");
+            return 1;
+        }
+    };
+    let request = serde_json::json!({ "id": 1, "cmd": "bench", "path": path, "lang": "auto", "model": "base" });
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = writeln!(stdin, "{request}");
+        let _ = stdin.flush();
+    }
+    let mut code = 1;
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let value: serde_json::Value = match serde_json::from_str(&line) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            match value.get("event").and_then(|v| v.as_str()) {
+                Some("ready") => {}
+                Some("result") => {
+                    println!("{}", serde_json::to_string_pretty(&value["result"]).unwrap_or_default());
+                    code = 0;
+                }
+                Some("error") => {
+                    eprintln!("{}", value.get("error").and_then(|v| v.as_str()).unwrap_or("benchmark failed"));
+                    code = 1;
+                }
+                _ => {}
+            }
+            if value.get("event").and_then(|v| v.as_str()) == Some("result") {
+                break;
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    code
 }
 
 fn build_webview(

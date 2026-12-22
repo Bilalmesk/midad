@@ -24,6 +24,20 @@ the `t_dtw` fields in the JSON show it (all `-1`). The app passes `-nfa -dtw
 <preset>` together. When adding a flag that changes timing, check the timing
 fields, never the text.
 
+## The language rule
+
+**Audio may only go to a language-specific engine on high confidence, and the
+output's script must be checked against the language claimed.** The thresholds
+(0.75 to believe a guess, 0.90 to route to the Arabic engine) are tuning in
+`core/route.go`; the rule is not. A new language-specific engine, or a new
+language, inherits it: `decideRoute` is pure and `TestRouteNeverSendsUncertainAudioToALanguageEngine`
+plus the property test next to it run in milliseconds, with no audio and no
+model, which is why the failure they cover cannot come back unnoticed.
+
+The measured reason, from the 50LANGUAGES course: whisper detects real Arabic at
+0.97, but Persian at 0.64 and Hebrew at 0.68 **as Arabic**, and Urdu as English.
+A single 0.5 threshold shipped fluent Arabic words for Persian audio.
+
 ## Two engines
 
 Arabic runs on Cohere through transcribe.cpp, everything else on whisper.cpp,

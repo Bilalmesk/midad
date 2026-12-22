@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// bench runs the whole path on one file and reports where the time went, in
+// seconds and as a multiple of the audio's length. It exists so a speed claim
+// can be made on the machine it matters on, which is the user's, not the
+// builder's: `sard-shell.exe --bench <file>` prints this table.
+type benchStage struct {
+	Stage   string  `json:"stage"`
+	Seconds float64 `json:"seconds"`
+}
+
+func runBench(path, lang, model string) (map[string]any, error) {
+	started := time.Now()
+	media, err := probe(path)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "sard-bench-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	wav := filepath.Join(tmp, "audio.wav")
+
+	extractStart := time.Now()
+	if err := extractAudio(context.Background(), path, wav, media.Duration, func(int) {}); err != nil {
+		return nil, err
+	}
+	extractSeconds := time.Since(extractStart).Seconds()
+
+	engine := engineFor(lang)
+	engineStart := time.Now()
+	var tr Transcript
+	if engine == "cohere" && cohereModelPath() != "" {
+		tr, err = runCohere(context.Background(), wav, lang, cohereModelPath(), func(int) {})
+	} else {
+		engine = "whisper"
+		tr, err = runWhisper(context.Background(), wav, modelPath(model), lang, filepath.Join(tmp, "out"), func(int, string) {})
+	}
+	if err != nil {
+		return nil, err
+	}
+	engineSeconds := time.Since(engineStart).Seconds()
+	total := time.Since(started).Seconds()
+	audio := media.Duration / 1000
+	if audio <= 0 {
+		audio = 1
+	}
+	return map[string]any{
+		"file":      filepath.Base(path),
+		"audioS":    round2(audio),
+		"engine":    tr.Engine,
+		"model":     tr.Model,
+		"threads":   threads(),
+		"totalS":    round2(total),
+		"realTime":  round2(total / audio),
+		"stages":    []benchStage{{"probe", 0}, {"extract", round2(extractSeconds)}, {"engine", round2(engineSeconds)}},
+		"words":     len(tr.Segments),
+		"firstLine": firstLine(tr.Text),
+		"note":      tr.Note,
+	}, nil
+}
+
+func round2(f float64) float64 { return float64(int(f*100+0.5)) / 100 }
+
+func benchText(r map[string]any) string {
+	return fmt.Sprintf("%v: %v s of audio in %v s (%vx real time), engine %v on %v threads, %v words",
+		r["file"], r["audioS"], r["totalS"], r["realTime"], r["engine"], r["threads"], r["words"])
+}

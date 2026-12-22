@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -265,26 +264,13 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		probe := filepath.Join(tmp, "probe.wav")
 		if err := firstSeconds(ctx, req.Path, probe, 30); err == nil {
 			if lang, prob, err := detectLanguage(ctx, probe); err == nil {
-				// A guess is not a language until it has confidence behind it.
-				// Measured on the 50LANGUAGES course: real Arabic scores 0.97,
-				// but Persian scores 0.64 and Hebrew 0.68 AS ARABIC, because
-				// they share the script. A silent wrong pick is the worst
-				// failure this app can have, so the bar for pinning a language
-				// is 0.75 and the bar for sending audio to the Arabic engine is
-				// 0.90.
-				switch {
-				case prob >= pinThreshold && (lang != "ar" || prob >= cohereThreshold):
-					job.set("detect", 19, fmt.Sprintf("detected %s (%.0f%%)", lang, prob*100))
-					req.Lang = lang
-				case lang == "ar":
-					job.set("detect", 19, fmt.Sprintf("sounds Arabic but only %.0f%% sure; using whisper", prob*100))
-					detectedNote = fmt.Sprintf("This sounded Arabic with only %.0f%% confidence, so whisper transcribed it instead of the Arabic engine. If the text looks wrong, set the language by hand.", prob*100)
-					req.Lang = "auto"
-				default:
-					job.set("detect", 19, fmt.Sprintf("not sure this is %s (%.0f%%); letting the model decide", lang, prob*100))
-					detectedNote = fmt.Sprintf("The language was not clear: the closest guess was %s at %.0f%% confidence. Check the text, and set the language if it looks wrong.", lang, prob*100)
-					req.Lang = "auto"
-				}
+				// The rule lives in route.go: high confidence to a
+				// language-specific engine, and the output's script is checked
+				// against the language claimed.
+				r := decideRoute(lang, prob)
+				job.set("detect", 19, r.Progress)
+				req.Lang = r.Lang
+				detectedNote = r.Note
 			}
 		}
 	}
@@ -378,14 +364,6 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	}
 	job.finish(tr)
 }
-
-// The two bars a language guess has to clear: one to be believed, a higher one
-// to send audio to the Arabic engine, because Arabic is what Persian and Hebrew
-// are mistaken for.
-const (
-	pinThreshold    = 0.75
-	cohereThreshold = 0.90
-)
 
 // isArabic is the engine switch: Arabic runs on Cohere, everything else on
 // whisper.
