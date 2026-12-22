@@ -8,7 +8,16 @@ Arabic is a first-class language here, not an afterthought: Arabic audio
 transcribes, Arabic subtitles are laid out right-to-left the way a player
 expects, and the whole interface works in Arabic with RTL.
 
-![Sard](web/icon.png)
+![The New file screen: a drop zone, the language and model controls, and line length](docs/screenshot-new.png)
+
+*The New file screen, with Persian chosen and the one thing worth knowing about
+it said next to the control. Rendered from the app's own page, CSS and script;
+the window frame and the native dropdown popups come from the Windows build.*
+
+![Arabic chosen: the model control shows the Arabic engine and stops taking input](docs/screenshot-arabic.png)
+
+*Arabic runs on its own engine whatever the model list says, so the control shows
+that rather than a whisper model that will not run.*
 
 ## What it does
 

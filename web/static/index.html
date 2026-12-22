@@ -82,9 +82,12 @@
         <label class="field">
           <span data-i18n="model">Model</span>
           <select id="sel-model"></select>
+          <!-- The engine follows the language for Arabic, so the model control
+               says so instead of showing a whisper model that will not run. -->
+          <p class="hint" id="model-hint" hidden></p>
         </label>
         <div class="field grow">
-          <span data-i18n="quality">Caption length</span>
+          <span data-i18n="quality">Line length</span>
           <div class="segmented" id="seg-chars">
             <button data-chars="32">Short</button>
             <button data-chars="42" class="active">Normal</button>

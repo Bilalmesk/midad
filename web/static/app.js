@@ -8,7 +8,7 @@ const I18N = {
     newFile: "New file", library: "Library", dropTitle: "Drop a video or audio file",
     dropBody: "MP4, MKV, MOV, MP3, M4A, WAV, FLAC, OGG. Nothing is uploaded: it is transcribed on this machine.",
     chooseFile: "Choose a file", record: "Record", language: "Language", model: "Model",
-    quality: "Caption length", auto: "Detect automatically", cancel: "Cancel", queue: "Waiting",
+    quality: "Line length", auto: "Detect automatically", cancel: "Cancel", queue: "Waiting",
     summarise: "Summarise", summary: "Summary", settings: "Settings", models: "Models",
     modelsHint: "Transcription runs on this machine. A bigger model is slower and more accurate.",
     subtitles: "Subtitles", rtlMarks: "Mark right-to-left lines for players", interface: "Interface",
@@ -26,7 +26,7 @@ const I18N = {
     newFile: "ملف جديد", library: "المكتبة", dropTitle: "أفلت ملف فيديو أو صوت",
     dropBody: "MP4 و MKV و MOV و MP3 و M4A و WAV و FLAC و OGG. لا يُرفع أي شيء: التفريغ يجري على هذا الجهاز.",
     chooseFile: "اختر ملفاً", record: "تسجيل", language: "اللغة", model: "النموذج",
-    quality: "طول الترجمة", auto: "تعرّف تلقائي", cancel: "إلغاء", queue: "في الانتظار",
+    quality: "طول السطر", auto: "تعرّف تلقائي", cancel: "إلغاء", queue: "في الانتظار",
     summarise: "تلخيص", summary: "الملخص", settings: "الإعدادات", models: "النماذج",
     modelsHint: "التفريغ يجري على هذا الجهاز. النموذج الأكبر أبطأ وأدق.",
     subtitles: "الترجمة", rtlMarks: "تمييز الأسطر العربية للمشغلات", interface: "الواجهة",
@@ -86,7 +86,6 @@ window.__sard = function (data) {
 // the interface says what to do, the measurements live in docs/measurements.md.
 // A language with no entry needs no advice.
 const LANG_NOTES = {
-  ar: "Runs on the Arabic engine, our most accurate result.",
   fa: "Pick this rather than Auto. The bundled model gets the script right and the words roughly.",
   he: "Pick this rather than Auto for the best Hebrew result.",
   hi: "Pick this rather than Auto for the best Hindi result.",
@@ -95,6 +94,29 @@ const LANG_NOTES = {
   tr: "Pick this rather than Auto. Runs on whisper, not the Arabic engine.",
   sw: "Pick this rather than Auto for the best Swahili result.",
 };
+
+// syncModelForLanguage keeps the model control honest about what will run: with
+// Arabic chosen the Arabic engine runs whatever the model list says, so the
+// control shows that and stops taking input.
+function syncModelForLanguage() {
+  const sel = $("sel-model");
+  const hint = $("model-hint");
+  if (!sel) return;
+  if (state.lang === "ar") {
+    sel.dataset.whisper = state.model;
+    sel.value = "cohere-nano";
+    sel.disabled = true;
+    if (hint) {
+      hint.textContent = "Arabic always runs on the Arabic engine, so the model above does not apply.";
+      hint.hidden = false;
+    }
+    return;
+  }
+  sel.disabled = false;
+  if (sel.dataset.whisper) state.model = sel.dataset.whisper;
+  sel.value = state.model;
+  if (hint) hint.hidden = true;
+}
 
 function showLangHint() {
   const el = $("lang-hint");
@@ -130,7 +152,9 @@ function onEnv(env) {
   const models = env.models || [];
   select.innerHTML = "";
   for (const m of models) {
-    if (!m.downloaded) continue;
+    // The Arabic engine is not a whisper model and does not belong in the
+    // model choice; it gets its own entry below.
+    if (!m.downloaded || m.name === "cohere-nano") continue;
     const opt = document.createElement("option");
     opt.value = m.name;
     opt.textContent = `${m.name} · ${m.sizeMb} MB`;
@@ -142,8 +166,19 @@ function onEnv(env) {
     opt.textContent = "No model yet";
     select.appendChild(opt);
   }
+  // The Arabic engine is not a whisper model and is not chosen by the model
+  // control: it runs because the language is Arabic. It gets its own entry so
+  // the two controls cannot disagree about what will run.
+  const cohere = models.find((m) => m.name === "cohere-nano");
+  const arOpt = document.createElement("option");
+  arOpt.value = "cohere-nano";
+  arOpt.textContent = cohere && cohere.downloaded
+    ? `Arabic engine · ${cohere.sizeMb} MB`
+    : "Arabic engine · not downloaded";
+  select.appendChild(arOpt);
   if (models.some((m) => m.name === state.model && m.downloaded)) select.value = state.model;
   else if (select.options.length) state.model = select.value;
+  syncModelForLanguage();
   const missing = [];
   if (!env.whisper) missing.push("whisper-cli");
   if (!env.ffmpeg) missing.push("ffmpeg");
@@ -514,12 +549,14 @@ function wire() {
     state.lang = e.target.value;
     try { localStorage.setItem("sard.lang", state.lang); } catch {}
     showLangHint();
+    syncModelForLanguage();
   };
   try {
     const saved = localStorage.getItem("sard.lang");
     if (saved) { state.lang = saved; $("sel-lang").value = saved; }
   } catch {}
   showLangHint();
+  syncModelForLanguage();
   $("sel-model").onchange = (e) => { state.model = e.target.value; };
   document.querySelectorAll("#seg-chars button").forEach((b) => {
     b.onclick = () => {
