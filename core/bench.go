@@ -71,11 +71,16 @@ func runBench(path, lang, model string, fast bool) (map[string]any, error) {
 		audio = 1
 	}
 	return map[string]any{
-		"file":     filepath.Base(path),
-		"audioS":   round2(audio),
-		"engine":   tr.Engine,
-		"model":    tr.Model,
-		"threads":  threads(),
+		"file":    filepath.Base(path),
+		"audioS":  round2(audio),
+		"engine":  tr.Engine,
+		"model":   tr.Model,
+		"threads": threads(),
+		// Which backend and how many threads actually ran. No GPU build ships
+		// today, so this says cpu and means it; the day a GPU build exists, this
+		// is the one place that has to learn to tell the difference.
+		"backend":  "cpu",
+		"fast":     fast,
 		"totalS":   round2(total),
 		"realTime": round2(total / audio),
 		"stages": []benchStage{
