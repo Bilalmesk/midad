@@ -217,13 +217,39 @@ jobs:
             Write-Host "network probe: reachable=$reachable ($detail)"
             if ($reachable) { throw "the network is still up, so this test would prove nothing: $detail" }
 
-            Set-Content -Path "$PWD\offline-in.txt" -Value (ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $wav; lang = 'en'; model = 'base' } -Compress)
-            $proc = Start-Process -FilePath "$PWD\dist\app\midad-core.exe" -PassThru -RedirectStandardInput "$PWD\offline-in.txt" -RedirectStandardOutput "$PWD\offline-out.txt" -RedirectStandardError "$PWD\offline-err.txt" -NoNewWindow
-            $proc.WaitForExit(180000) | Out-Null
-            if (-not $proc.HasExited) { $proc.Kill(); throw 'the offline transcription did not finish in three minutes' }
-            $out = Get-Content "$PWD\offline-out.txt" -Raw
+            # The core exits when its standard input closes, so the request goes
+            # down a pipe that stays open until the answer is read. A redirected
+            # file closes it immediately and the job dies with it.
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = "$PWD\dist\app\midad-core.exe"
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.UseShellExecute = $false
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $proc.StandardInput.WriteLine((ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $wav; lang = 'en'; model = 'base' } -Compress))
+            $proc.StandardInput.Flush()
+
+            $sr = $proc.StandardOutput
+            $buf = New-Object char[] 65536
+            $sb = New-Object System.Text.StringBuilder
+            $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+            $deadline = (Get-Date).AddMinutes(3)
+            while ((Get-Date) -lt $deadline) {
+              if ($readTask.Wait(500)) {
+                $n = $readTask.Result
+                if ($n -eq 0) { break }
+                [void]$sb.Append($buf, 0, $n)
+                if ($sb.ToString() -match '"event":"result"') { break }
+                $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+              }
+            }
+            $out = $sb.ToString()
             Write-Host $out
+            try { $proc.StandardInput.Close() } catch {}
+            if (-not $proc.HasExited) { $proc.Kill() }
             if ($out -notmatch '"event":"result"') { throw "no result came back offline: $out" }
+
             # The words, with case and punctuation ignored: a decode that returns
             # one token still returns something, so "not empty" is not a check.
             $flat = ($out.ToLower() -replace '[^\p{L}\s]', ' ')
