@@ -121,7 +121,7 @@ function showNeedsModel(info) {
   $("job-name").textContent = file;
   $("job-stage").textContent = "This model is not on this computer";
   $("job-percent").textContent = "";
-  $("job-detail").textContent = `Put ${file} in ${folder}, then transcribe the file again. Sard does not download anything.`;
+  $("job-detail").textContent = `${file} is not on this computer yet. Download it in Settings, or put it in ${folder}.`;
   $("bar-fill").style.width = "0%";
 }
 
@@ -208,19 +208,23 @@ function renderModels(models) {
     note.className = "m-note";
     note.textContent = `${m.note || ""}${m.engine === "cohere" ? " (Arabic engine)" : ""}`;
     left.append(name, note);
-    // Nothing is downloaded: a model that is not here is a file the person puts
-    // in a folder, and the row says which file and which folder.
+    // A missing model can be downloaded, and the row also says which file it is
+    // and where it goes, so a copy that arrives by hand is not a mystery.
     const btn = document.createElement("button");
     btn.className = "ghost";
     if (m.downloaded) {
       btn.textContent = "Ready";
       btn.disabled = true;
     } else {
-      btn.textContent = "Missing";
-      btn.disabled = true;
+      btn.textContent = "Download";
+      btn.onclick = () => {
+        btn.disabled = true;
+        btn.textContent = "Downloading…";
+        send({ id: ++nextId, cmd: "download-model", model: m.name });
+      };
       const where = document.createElement("div");
       where.className = "m-note";
-      where.textContent = `Put ${m.file || "ggml-" + m.name + ".bin"} in ${m.folder || "the models folder"}`;
+      where.textContent = `${m.file || "ggml-" + m.name + ".bin"} goes in ${m.folder || "the models folder"}`;
       left.append(where);
     }
     li.append(left, btn);

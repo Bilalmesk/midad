@@ -2,8 +2,9 @@
 
 **Transcribe any video or audio file on your own computer.** Sard is a Windows
 desktop app: drop in a recording, get a transcript with timestamps and subtitles
-as SRT or VTT. The speech never leaves the machine, and nothing in the app
-reaches the network at all.
+as SRT or VTT. A transcription never touches the network: the speech never leaves
+the machine. The one request the app makes is fetching a model, and only when you
+press Download.
 
 Arabic is a first-class language here, not an afterthought: Arabic audio
 transcribes, Arabic subtitles are laid out right-to-left the way a player
@@ -183,9 +184,11 @@ language.
 - WiX 4 installer (`packaging/`): one obvious `Sard-Setup-<version>.exe`, with
   the MSI beside it.
 
-Sard calls no service at all: whisper.cpp, the Arabic engine and ffmpeg run as
-local processes on local files, there is no account, and the app downloads
-nothing. A model that is not bundled is a file you put in the models folder.
+Sard has no account and calls no service: whisper.cpp, the Arabic engine and
+ffmpeg run as local processes on local files. Models come from Hugging Face,
+public files with no account, and only when you press Download in Settings; the
+small model ships inside the installer so a fresh copy transcribes with nothing
+fetched.
 
 ## Build
 

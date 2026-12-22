@@ -142,6 +142,15 @@ func (q *jobQueue) enqueueTranscribe(req Request) (*Job, error) {
 	return job, nil
 }
 
+func (q *jobQueue) enqueueModel(name string) (*Job, error) {
+	if _, ok := modelCatalog[name]; !ok {
+		return nil, errText("unknown model: " + name)
+	}
+	job := q.newJob("model", Request{Model: name})
+	q.push(job)
+	return job, nil
+}
+
 func (q *jobQueue) positionOf(id string) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -222,6 +231,8 @@ func (q *jobQueue) run(job *Job) {
 	switch job.Kind {
 	case "transcribe":
 		q.runTranscribe(ctx, job)
+	case "model":
+		q.runModel(ctx, job)
 	}
 }
 
@@ -400,6 +411,23 @@ func whisperFallbackModel() string {
 		}
 	}
 	return "base"
+}
+
+func (q *jobQueue) runModel(ctx context.Context, job *Job) {
+	name := job.Req.Model
+	job.set("download", 0, "downloading the "+name+" model")
+	err := downloadModel(ctx, name, func(p int, detail string) {
+		job.set("download", p, detail)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			job.fail(errText("cancelled"))
+			return
+		}
+		job.fail(err)
+		return
+	}
+	job.finish(modelStatus())
 }
 
 func saveTranscript(tr *Transcript) error {

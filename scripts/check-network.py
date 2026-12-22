@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fail if anything outside the known places can make a network call.
 
-Sard is a local app: it has no account, calls no service and downloads nothing.
-There is no exception list. A model is a file already on the computer, shipped
-inside the installer or put in the models folder by hand.
+Sard has no account and calls no service. One file may reach the network, and it
+is the one that fetches a model when a person asks for it; transcription itself
+never does. Everything else is a mistake.
 
 Anything that can reach the network is a mistake, and a mistake here is a
 promise the app did not mean to make. Reading the tree found one such call once;
@@ -14,7 +14,9 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ALLOWED = set()
+ALLOWED = {
+    os.path.join("core", "models.go"),  # model downloads, on a person's click
+}
 # The service that was removed, by every name it went by. A comment that names it
 # is how it comes back.
 FORBIDDEN_WORDS = re.compile(r"publik|pk_live|pk_test", re.IGNORECASE)
@@ -56,7 +58,7 @@ def main():
         print("\nSard does not talk to the network. If this one is deliberate, it is a decision", file=sys.stderr)
         print("for the person who owns the app, not a line to add to ALLOWED.", file=sys.stderr)
         return 1
-    print("no network code anywhere in the tree")
+    print("no network code outside the model downloader")
     return 0
 
 

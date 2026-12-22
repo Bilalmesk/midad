@@ -184,23 +184,21 @@ jobs:
       # off, the app transcribes a file from start to finish. The test proves the
       # network is off inside itself, because a firewall rule that silently
       # failed would otherwise let it pass with the network wide open.
+      # The product claim, proved rather than traced: with the network actually
+      # off, a transcription runs from start to finish. The test proves the
+      # network is off inside itself, because a firewall rule that silently
+      # failed would otherwise let it pass with the network wide open.
+      #
+      # The fixture is committed (testdata/offline-speech.wav), not generated
+      # here: a fixture that differs between runs measures the voice, not the app.
       - name: Transcribe with the network off
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $words = 'The quick brown fox jumps over the lazy dog near the river bank.'
-          $expect = @('quick','brown','fox','lazy','dog','river','bank')
-          $wav = Join-Path $PWD 'offline-speech.wav'
-
-          # The fixture comes from the machine's own speech synthesiser, so the
-          # words are known exactly and no audio file has to be committed.
-          $voice = New-Object -ComObject SAPI.SpVoice
-          $stream = New-Object -ComObject SAPI.SpFileStream
-          $stream.Open($wav, 3, $false)
-          $voice.AudioOutputStream = $stream
-          $voice.Speak($words)
-          $stream.Close()
-          Write-Host "fixture: $wav"
+          $wav = Join-Path $PWD 'testdata\offline-speech.wav'
+          if (-not (Test-Path $wav)) { throw "the offline fixture is missing: $wav" }
+          # Every word of the sentence, matched with case and punctuation ignored.
+          $expect = @('marina','bought','three','lemons','and','a','copper','kettle','on','thursday','morning')
 
           $rule = 'sard offline test'
           Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
@@ -219,7 +217,6 @@ jobs:
             Write-Host "network probe: reachable=$reachable ($detail)"
             if ($reachable) { throw "the network is still up, so this test would prove nothing: $detail" }
 
-            # Now transcribe, offline, through the same core the app runs.
             Set-Content -Path "$PWD\offline-in.txt" -Value (ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $wav; lang = 'en'; model = 'base' } -Compress)
             $proc = Start-Process -FilePath "$PWD\dist\app\sard-core.exe" -PassThru -RedirectStandardInput "$PWD\offline-in.txt" -RedirectStandardOutput "$PWD\offline-out.txt" -RedirectStandardError "$PWD\offline-err.txt" -NoNewWindow
             $proc.WaitForExit(180000) | Out-Null
@@ -230,10 +227,10 @@ jobs:
             # The words, with case and punctuation ignored: a decode that returns
             # one token still returns something, so "not empty" is not a check.
             $flat = ($out.ToLower() -replace '[^\p{L}\s]', ' ')
-            foreach ($w in $expect) {
-              if ($flat -notmatch "\b$w\b") { throw "the offline transcript is missing the word '$w': $flat" }
-            }
-            Write-Host 'offline transcription: every expected word is present'
+            $missing = @()
+            foreach ($w in $expect) { if ($flat -notmatch "\b$w\b") { $missing += $w } }
+            if ($missing.Count -gt 0) { throw "the offline transcript is missing: $($missing -join ', ')" }
+            Write-Host 'offline transcription: every word of the sentence is present'
           } finally {
             Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
           }

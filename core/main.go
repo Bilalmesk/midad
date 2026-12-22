@@ -202,6 +202,14 @@ func handle(req Request, jobs *jobQueue) {
 	case "models":
 		reply(modelStatus())
 
+	case "download-model":
+		job, err := jobs.enqueueModel(req.Model)
+		if err != nil {
+			fail(err)
+			return
+		}
+		reply(map[string]any{"job": job.ID, "queued": jobs.positionOf(job.ID)})
+
 	case "quit":
 		emit(Response{ID: req.ID, Event: "quit"})
 		jobs.stop()
