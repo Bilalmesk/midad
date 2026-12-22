@@ -1,0 +1,23 @@
+# Detection, the app's own path, measured with `cmd: detect` over 20
+# languages x 3 lessons (001, 025, 050) of the 50LANGUAGES course.
+language	files	correct	wrong
+Arabic	3	3	
+Chinese	3	3	
+Dutch	3	3	
+English	3	3	
+French	3	3	
+German	3	3	
+Hebrew	3	2	HEHE025 (said auto)
+Hindi	3	3	
+Italian	3	3	
+Japanese	3	3	
+Korean	3	3	
+Persian	3	3	
+Polish	3	3	
+Portuguese	3	3	
+Russian	3	3	
+Spanish	3	3	
+Swahili	3	3	
+Turkish	3	3	
+Ukrainian	3	2	UKUK025 (said ru)
+Urdu	3	0	URUR001 (said ar) URUR025 (said hi) URUR050 (said hi)

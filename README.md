@@ -99,7 +99,29 @@ Detection only: no transcription. Three lessons per language, from the same cour
 corpus, so the comparison is fair. Every percentage carries the number of files
 behind it, and the files that were wrong are named rather than only counted.
 
-_No detection rows measured yet._
+| Language | Files | Correct | Accuracy | Wrong files |
+| --- | --- | --- | --- | --- |
+| Arabic | 3 | 3 | 100% | - |
+| Chinese | 3 | 3 | 100% | - |
+| Dutch | 3 | 3 | 100% | - |
+| English | 3 | 3 | 100% | - |
+| French | 3 | 3 | 100% | - |
+| German | 3 | 3 | 100% | - |
+| Hebrew | 3 | 2 | 67% | HEHE025 (said auto) |
+| Hindi | 3 | 3 | 100% | - |
+| Italian | 3 | 3 | 100% | - |
+| Japanese | 3 | 3 | 100% | - |
+| Korean | 3 | 3 | 100% | - |
+| Persian | 3 | 3 | 100% | - |
+| Polish | 3 | 3 | 100% | - |
+| Portuguese | 3 | 3 | 100% | - |
+| Russian | 3 | 3 | 100% | - |
+| Spanish | 3 | 3 | 100% | - |
+| Swahili | 3 | 3 | 100% | - |
+| Turkish | 3 | 3 | 100% | - |
+| Ukrainian | 3 | 2 | 67% | UKUK025 (said ru) |
+| Urdu | 3 | 0 | 0% | URUR001 (said ar) URUR025 (said hi) URUR050 (said hi) |
+| **All** | **60** | **55** | **92%** | |
 <!-- END bench -->
 
 **What it does not prove.** The audio is studio-recorded course material: one
