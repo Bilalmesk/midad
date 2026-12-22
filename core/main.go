@@ -147,14 +147,6 @@ func handle(req Request, jobs *jobQueue) {
 	case "delete":
 		reply(map[string]any{"deleted": deleteTranscript(req.TranscriptID) == nil})
 
-	case "summarize":
-		job, err := jobs.enqueueSummary(req)
-		if err != nil {
-			fail(err)
-			return
-		}
-		reply(map[string]any{"job": job.ID, "queued": jobs.positionOf(job.ID)})
-
 	case "detect":
 		// Detection only, along the same path a transcription takes: this is what
 		// the detection benchmark measures, so the number is the app's own.
@@ -209,14 +201,6 @@ func handle(req Request, jobs *jobQueue) {
 
 	case "models":
 		reply(modelStatus())
-
-	case "download-model":
-		job, err := jobs.enqueueModel(req.Model)
-		if err != nil {
-			fail(err)
-			return
-		}
-		reply(map[string]any{"job": job.ID})
 
 	case "quit":
 		emit(Response{ID: req.ID, Event: "quit"})

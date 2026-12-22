@@ -17,16 +17,6 @@
   </div>
 </div>
 
-<div class="gate" id="gate" hidden>
-  <div class="gate-card">
-    <h1 id="gate-title">Sign in with publik</h1>
-    <p id="gate-body">This app uses your publik account. Click Sign in with publik and sign in here. No browser opens.</p>
-    <p class="gate-note" id="gate-note"></p>
-    <div class="gate-buttons" id="gate-buttons"></div>
-    <iframe id="gate-frame" class="gate-frame" hidden></iframe>
-  </div>
-</div>
-
 <main id="app" class="app">
   <aside class="rail">
     <button class="rail-btn active" data-view="new" id="rail-new">
@@ -36,7 +26,6 @@
       <span class="rail-icon">☰</span><span data-i18n="library">Library</span>
     </button>
     <div class="rail-spacer"></div>
-    <div class="rail-foot" id="usage" hidden></div>
   </aside>
 
   <section class="pane">
@@ -128,7 +117,6 @@
           <p class="hint warn" id="tr-note" hidden></p>
         </div>
         <div class="transcript-actions">
-          <button class="ghost" id="btn-summary" data-i18n="summarise">Summarise</button>
           <button class="ghost" id="btn-srt">SRT</button>
           <button class="ghost" id="btn-vtt">VTT</button>
           <button class="ghost" id="btn-txt">TXT</button>
@@ -137,10 +125,6 @@
       </div>
       <div class="transcript-body">
         <div class="lines" id="lines"></div>
-        <aside class="summary" id="summary" hidden>
-          <h3 data-i18n="summary">Summary</h3>
-          <div id="summary-text" dir="auto"></div>
-        </aside>
       </div>
     </div>
 
@@ -176,15 +160,6 @@
             <option value="ar">العربية</option>
           </select>
         </label>
-      </section>
-      <section>
-        <h3 data-i18n="ai">AI</h3>
-        <p class="hint" id="ai-state" data-i18n="aiHint">Summaries run on publik's AI. The transcript leaves the machine only when you press Summarise.</p>
-        <div class="row">
-          <button class="ghost" id="btn-plan" data-i18n="getPlan">Get a plan</button>
-          <button class="ghost" id="btn-ownkey" data-i18n="useOwnKey">Use my own key</button>
-        </div>
-        <p class="hint" id="usage-line"></p>
       </section>
       <section>
         <h3 data-i18n="speed">Speed</h3>

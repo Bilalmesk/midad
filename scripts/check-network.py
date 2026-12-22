@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """Fail if anything outside the known places can make a network call.
 
-Sard is a local app: transcription never leaves the machine. Two places are
-allowed to talk to the outside world, and both are deliberate:
+Sard is a local app: it has no account, calls no service and downloads nothing.
+There is no exception list. A model is a file already on the computer, shipped
+inside the installer or put in the models folder by hand.
 
-  core/models.go   model downloads, only when a person presses Download
-  core/summary.go  the summary, only with a publik key, and the publik gate is off
-  shell/src/publik.rs  the store gate, which refuses every request while
-                       publik::GATE_ON is false
-
-Anything else is a mistake, and a mistake here is a promise the app did not mean
-to make. Reading the tree found one such call once; this check is so the next
-one does not need a reader.
+Anything that can reach the network is a mistake, and a mistake here is a
+promise the app did not mean to make. Reading the tree found one such call once;
+this check is so the next one does not need a reader.
 """
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ALLOWED = {
-    os.path.join("core", "models.go"),
-    os.path.join("core", "summary.go"),
-    os.path.join("shell", "src", "publik.rs"),
-}
+ALLOWED = set()
+# The service that was removed, by every name it went by. A comment that names it
+# is how it comes back.
+FORBIDDEN_WORDS = re.compile(r"publik|pk_live|pk_test", re.IGNORECASE)
+TEXT_SUFFIXES = (".go", ".rs", ".js", ".html", ".css", ".md", ".yml", ".yaml", ".py", ".toml", ".wxs", ".txt", ".json")
+
 PATTERNS = [
     (re.compile(r"net/http"), "Go HTTP client"),
     (re.compile(r"http\.(Get|Post|NewRequest|Client|DefaultClient)"), "Go HTTP call"),
@@ -37,11 +34,11 @@ def main():
         if any(part in base for part in (".git", "target", "node_modules")):
             continue
         for name in files:
-            if not name.endswith((".go", ".rs")):
+            if not name.endswith(TEXT_SUFFIXES):
                 continue
             path = os.path.join(base, name)
             rel = os.path.relpath(path, ROOT)
-            if rel in ALLOWED:
+            if rel in ALLOWED or rel == os.path.join("scripts", "check-network.py"):
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
                 for n, line in enumerate(f, 1):
@@ -50,13 +47,16 @@ def main():
                     for pattern, what in PATTERNS:
                         if pattern.search(line):
                             bad.append(f"{rel}:{n}: {what}: {line.strip()[:100]}")
+                    if FORBIDDEN_WORDS.search(line) and not name.endswith(".py"):
+                        bad.append(f"{rel}:{n}: names a service that was removed: {line.strip()[:100]}")
     if bad:
-        print("network calls outside the allowed places:", file=sys.stderr)
+        print("network code in the tree:", file=sys.stderr)
         for b in bad:
             print("  " + b, file=sys.stderr)
-        print("\nIf this one is deliberate, add the file to ALLOWED in scripts/check-network.py and say why there.", file=sys.stderr)
+        print("\nSard does not talk to the network. If this one is deliberate, it is a decision", file=sys.stderr)
+        print("for the person who owns the app, not a line to add to ALLOWED.", file=sys.stderr)
         return 1
-    print("no network calls outside the allowed places")
+    print("no network code anywhere in the tree")
     return 0
 
 

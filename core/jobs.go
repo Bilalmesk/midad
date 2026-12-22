@@ -67,8 +67,19 @@ func (j *Job) needsModel(lang, model string, sizeMb int) {
 	j.mu.Lock()
 	j.state = "waiting"
 	j.mu.Unlock()
+	// Nothing is downloaded: the answer is which file is missing and where it
+	// goes, so the window can say it in words a person can act on.
+	file := model + ".bin"
+	folder := filepath.Join(dataDir(), "models")
+	if info, ok := modelCatalog[model]; ok {
+		if info.File != "" {
+			file = info.File
+		} else {
+			file = "ggml-" + model + ".bin"
+		}
+	}
 	emit(Response{Event: "needs-model", Job: j.ID, Result: map[string]any{
-		"lang": lang, "model": model, "sizeMb": sizeMb,
+		"lang": lang, "model": model, "sizeMb": sizeMb, "file": file, "folder": folder,
 	}})
 }
 
@@ -127,24 +138,6 @@ func (q *jobQueue) enqueueTranscribe(req Request) (*Job, error) {
 		req.Lang = "auto"
 	}
 	job := q.newJob("transcribe", req)
-	q.push(job)
-	return job, nil
-}
-
-func (q *jobQueue) enqueueSummary(req Request) (*Job, error) {
-	if _, err := loadTranscript(req.TranscriptID); err != nil {
-		return nil, err
-	}
-	job := q.newJob("summary", req)
-	q.push(job)
-	return job, nil
-}
-
-func (q *jobQueue) enqueueModel(name string) (*Job, error) {
-	if _, ok := modelCatalog[name]; !ok {
-		return nil, errText("unknown model: " + name)
-	}
-	job := q.newJob("model", Request{Model: name})
 	q.push(job)
 	return job, nil
 }
@@ -229,10 +222,6 @@ func (q *jobQueue) run(job *Job) {
 	switch job.Kind {
 	case "transcribe":
 		q.runTranscribe(ctx, job)
-	case "summary":
-		q.runSummary(ctx, job)
-	case "model":
-		q.runModel(ctx, job)
 	}
 }
 
@@ -411,47 +400,6 @@ func whisperFallbackModel() string {
 		}
 	}
 	return "base"
-}
-
-func (q *jobQueue) runSummary(ctx context.Context, job *Job) {
-	tr, err := loadTranscript(job.Req.TranscriptID)
-	if err != nil {
-		job.fail(err)
-		return
-	}
-	job.set("summary", 10, "asking publik for a summary")
-	text, err := summarize(ctx, tr.Text, tr.Lang)
-	if err != nil {
-		if ctx.Err() != nil {
-			job.fail(errText("cancelled"))
-			return
-		}
-		job.fail(err)
-		return
-	}
-	tr.Summary = text
-	if err := saveTranscript(&tr); err != nil {
-		job.fail(err)
-		return
-	}
-	job.finish(tr)
-}
-
-func (q *jobQueue) runModel(ctx context.Context, job *Job) {
-	name := job.Req.Model
-	job.set("download", 0, "downloading the "+name+" model")
-	err := downloadModel(ctx, name, func(p int, detail string) {
-		job.set("download", p, detail)
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			job.fail(errText("cancelled"))
-			return
-		}
-		job.fail(err)
-		return
-	}
-	job.finish(modelStatus())
 }
 
 func saveTranscript(tr *Transcript) error {

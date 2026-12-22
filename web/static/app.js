@@ -9,36 +9,32 @@ const I18N = {
     dropBody: "MP4, MKV, MOV, MP3, M4A, WAV, FLAC, OGG. Nothing is uploaded: it is transcribed on this machine.",
     chooseFile: "Choose a file", record: "Record", language: "Language", model: "Model",
     quality: "Line length", auto: "Detect automatically", cancel: "Cancel", queue: "Waiting",
-    summarise: "Summarise", summary: "Summary", settings: "Settings", models: "Models",
+    settings: "Settings", models: "Models",
     modelsHint: "Transcription runs on this machine. A bigger model is slower and more accurate.",
     subtitles: "Subtitles", rtlMarks: "Mark right-to-left lines for players", interface: "Interface",
-    uiLanguage: "Language", ai: "AI",
-    aiHint: "Summaries run on publik's AI. The transcript leaves the machine only when you press Summarise.",
-    getPlan: "Get a plan", useOwnKey: "Use my own key", about: "About",
+    uiLanguage: "Language", ai: "AI", about: "About",
     libraryEmpty: "Nothing here yet. Your transcripts stay on this machine.",
     source: "Source code", speed: "Speed",
     speedHint: "Transcribe one file and see how fast this computer is. The report can be saved and sent.",
     measure: "Measure this PC", saveReport: "Save report",
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
-    save: "Saving", download: "Downloading", probe: "Reading the file", summaryStage: "Writing the summary",
+    save: "Saving", download: "Downloading", probe: "Reading the file",
   },
   ar: {
     newFile: "ملف جديد", library: "المكتبة", dropTitle: "أفلت ملف فيديو أو صوت",
     dropBody: "MP4 و MKV و MOV و MP3 و M4A و WAV و FLAC و OGG. لا يُرفع أي شيء: التفريغ يجري على هذا الجهاز.",
     chooseFile: "اختر ملفاً", record: "تسجيل", language: "اللغة", model: "النموذج",
     quality: "طول السطر", auto: "تعرّف تلقائي", cancel: "إلغاء", queue: "في الانتظار",
-    summarise: "تلخيص", summary: "الملخص", settings: "الإعدادات", models: "النماذج",
+    settings: "الإعدادات", models: "النماذج",
     modelsHint: "التفريغ يجري على هذا الجهاز. النموذج الأكبر أبطأ وأدق.",
     subtitles: "الترجمة", rtlMarks: "تمييز الأسطر العربية للمشغلات", interface: "الواجهة",
-    uiLanguage: "اللغة", ai: "الذكاء الاصطناعي",
-    aiHint: "الملخصات تعمل على ذكاء publik. النص لا يغادر الجهاز إلا عند الضغط على تلخيص.",
-    getPlan: "احصل على خطة", useOwnKey: "استخدم مفتاحي", about: "حول",
+    uiLanguage: "اللغة", ai: "الذكاء الاصطناعي", about: "حول",
     libraryEmpty: "لا يوجد شيء بعد. نصوصك تبقى على هذا الجهاز.",
     source: "الشيفرة المصدرية", speed: "السرعة",
     speedHint: "فرّغ ملفاً واحداً لترى سرعة هذا الجهاز. يمكن حفظ التقرير وإرساله.",
     measure: "قياس هذا الجهاز", saveReport: "حفظ التقرير",
     extract: "استخراج الصوت", load: "تحميل النموذج", transcribe: "جارٍ التفريغ",
-    save: "الحفظ", download: "التحميل", probe: "قراءة الملف", summaryStage: "كتابة الملخص",
+    save: "الحفظ", download: "التحميل", probe: "قراءة الملف",
   },
 };
 
@@ -73,9 +69,6 @@ window.__sard = function (data) {
     case "result": onResult(data); break;
     case "error": onError(data); break;
     case "jobs": renderQueue(data.result); break;
-    case "gate": showGate(data); break;
-    case "gate-done": hideGate(); break;
-    case "usage": onUsage(data); break;
     case "toast": toast(data.message, data.error); break;
     case "needs-model": showNeedsModel(data.result || {}); break;
     default: break;
@@ -116,6 +109,20 @@ function syncModelForLanguage() {
   if (sel.dataset.whisper) state.model = sel.dataset.whisper;
   sel.value = state.model;
   if (hint) hint.hidden = true;
+}
+
+// showNeedsModel is what a missing model looks like: the file it wanted and the
+// folder it goes in. There is no download button because nothing here fetches
+// anything.
+function showNeedsModel(info) {
+  const file = info.file || "ggml-" + (info.model || "base") + ".bin";
+  const folder = info.folder || "the models folder";
+  showView("job");
+  $("job-name").textContent = file;
+  $("job-stage").textContent = "This model is not on this computer";
+  $("job-percent").textContent = "";
+  $("job-detail").textContent = `Put ${file} in ${folder}, then transcribe the file again. Sard does not download anything.`;
+  $("bar-fill").style.width = "0%";
 }
 
 function showLangHint() {
@@ -174,7 +181,7 @@ function onEnv(env) {
   arOpt.value = "cohere-nano";
   arOpt.textContent = cohere && cohere.downloaded
     ? `Arabic engine · ${cohere.sizeMb} MB`
-    : "Arabic engine · not downloaded";
+    : "Arabic engine · file missing";
   select.appendChild(arOpt);
   if (models.some((m) => m.name === state.model && m.downloaded)) select.value = state.model;
   else if (select.options.length) state.model = select.value;
@@ -201,18 +208,20 @@ function renderModels(models) {
     note.className = "m-note";
     note.textContent = `${m.note || ""}${m.engine === "cohere" ? " (Arabic engine)" : ""}`;
     left.append(name, note);
+    // Nothing is downloaded: a model that is not here is a file the person puts
+    // in a folder, and the row says which file and which folder.
     const btn = document.createElement("button");
     btn.className = "ghost";
     if (m.downloaded) {
       btn.textContent = "Ready";
       btn.disabled = true;
     } else {
-      btn.textContent = "Download";
-      btn.onclick = () => {
-        btn.disabled = true;
-        btn.textContent = "Downloading…";
-        send({ id: ++nextId, cmd: "download-model", model: m.name });
-      };
+      btn.textContent = "Missing";
+      btn.disabled = true;
+      const where = document.createElement("div");
+      where.className = "m-note";
+      where.textContent = `Put ${m.file || "ggml-" + m.name + ".bin"} in ${m.folder || "the models folder"}`;
+      left.append(where);
     }
     li.append(left, btn);
     list.appendChild(li);
@@ -259,9 +268,6 @@ function onResult(ev) {
       send({ id: ++nextId, cmd: "transcripts" });
     } else if (Array.isArray(result)) {
       onEnv({ ...(state.env || {}), models: result });
-    } else if (result && result.summary !== undefined) {
-      state.transcript = result;
-      renderSummary(result.summary);
     }
     state.job = null;
     return;
@@ -328,16 +334,6 @@ function renderTranscript(tr) {
     note.textContent = tr.note || "";
     note.hidden = !tr.note;
   }
-  renderSummary(tr.summary);
-}
-
-function renderSummary(text) {
-  const box = $("summary");
-  if (!text) { box.hidden = true; return; }
-  box.hidden = false;
-  const body = $("summary-text");
-  body.dir = state.ui === "ar" ? "rtl" : "auto";
-  body.textContent = text;
 }
 
 function stamp(ms) {
@@ -386,118 +382,11 @@ function renderQueue(jobs) {
   }
 }
 
-function onUsage(data) {
-  const line = $("usage-line");
-  const foot = $("usage");
-  const parts = [];
-  if (typeof data.remainingPercent === "number") parts.push(`${data.remainingPercent}% of this month's use left`);
-  if (typeof data.prepaidPercent === "number") parts.push(`${data.prepaidPercent}% prepaid left`);
-  if (data.handle) parts.push(`@${data.handle}`);
-  const text = parts.join(" · ");
-  line.textContent = text;
-  foot.textContent = text;
-  foot.hidden = !text;
-}
-
-// Arabic with a small model is a subtitle nobody wants, so the app says what it
-// found and what it needs instead of quietly producing a bad one.
-function showNeedsModel(info) {
-  showView("job");
-  $("job-stage").textContent = "This sounds like Arabic";
-  $("job-percent").textContent = "";
-  $("job-detail").textContent = `Arabic subtitles need the ${info.model} model (${info.sizeMb} MB). It is a one-time download.`;
-  const box = $("job-choice");
-  box.hidden = false;
-  box.innerHTML = "";
-  const yes = document.createElement("button");
-  yes.className = "primary";
-  yes.textContent = `Download ${info.model} (${info.sizeMb} MB) and continue`;
-  yes.onclick = () => {
-    box.hidden = true;
-    state.pendingPath = state.lastPath;
-    state.pendingLang = info.lang;
-    state.pendingModel = info.model;
-    const id = ++nextId;
-    pending.set(id, { kind: "model-then-transcribe" });
-    send({ id, cmd: "download-model", model: info.model });
-  };
-  const no = document.createElement("button");
-  no.className = "ghost";
-  no.textContent = "Transcribe with base anyway";
-  no.onclick = () => {
-    box.hidden = true;
-    startTranscribe(state.lastPath, info.lang, state.model);
-  };
-  box.append(yes, no);
-}
-
-// The speed report: what this machine did on one real file, written so it can be
-// pasted into a message without a terminal.
-function runBench(path) {
-  const id = ++nextId;
-  pending.set(id, { kind: "bench" });
-  send({ id, cmd: "bench", path, lang: state.lang, model: state.model });
-  $("bench-out").hidden = false;
-  $("bench-out").textContent = "Measuring…";
-}
-
-function showBench(r) {
-  const lines = [
-    `file: ${r.file}`,
-    `audio: ${r.audioS} s`,
-    `total: ${r.totalS} s  (${r.realTime}x real time)`,
-    `engine: ${r.engine}   threads: ${r.threads}`,
-    `words: ${r.words}`,
-    "stages:",
-    ...(r.stages || []).map((s) => `  ${s.stage}: ${s.seconds} s`),
-  ];
-  // Deciding the language is its own line, because on a short file it can be
-  // most of the wait and it should not hide inside the total.
-  if (r.listens) {
-    const share = Math.round((r.detectPerAudio || 0) * 100);
-    lines.push(`language: ${r.listens} listen${r.listens === 1 ? "" : "s"}, ${r.detectS} s (${share}% of the audio)`);
-  }
-  if (r.note) lines.push(`note: ${r.note}`);
-  state.benchReport = lines.join("\n");
-  $("bench-out").hidden = false;
-  $("bench-out").textContent = state.benchReport;
-  $("btn-bench-save").hidden = false;
-}
-
 function showView(name) {
   for (const v of ["new", "job", "transcript", "library"]) {
     $(`view-${v}`).hidden = v !== name;
   }
   document.querySelectorAll(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
-}
-
-function showGate(data) {
-  $("gate").hidden = false;
-  $("gate-title").textContent = data.title || "Sign in with publik";
-  $("gate-body").textContent = data.body || "";
-  $("gate-note").textContent = data.note || "";
-  const buttons = $("gate-buttons");
-  buttons.innerHTML = "";
-  const frame = $("gate-frame");
-  for (const b of data.buttons || []) {
-    const el = document.createElement("button");
-    el.className = b.id === "sign_in" || b.id === "connect" ? "primary" : "ghost";
-    el.textContent = b.label;
-    el.onclick = () => {
-      if (b.id === "sign_in" || b.id === "get_plan" || b.id === "connect") {
-        if (data.embedUrl) { frame.hidden = false; frame.src = data.embedUrl; }
-      }
-      send({ cmd: "gate-action", action: b.id });
-    };
-    buttons.appendChild(el);
-  }
-  if (!data.embedUrl) frame.hidden = true;
-}
-
-function hideGate() {
-  $("gate").hidden = true;
-  $("gate-frame").hidden = true;
-  $("gate-frame").src = "about:blank";
 }
 
 function toast(message, isError) {
@@ -567,15 +456,6 @@ function wire() {
   });
 
   $("btn-cancel").onclick = () => { if (state.job) send({ cmd: "cancel", jobId: state.job }); };
-  $("btn-summary").onclick = () => {
-    if (!state.transcript) return;
-    $("btn-summary").disabled = true;
-    showView("job");
-    $("job-name").textContent = state.transcript.name;
-    $("job-stage").textContent = t("summaryStage");
-    send({ id: ++nextId, cmd: "summarize", transcriptId: state.transcript.id });
-    setTimeout(() => { $("btn-summary").disabled = false; }, 2000);
-  };
   const exportAs = (format) => () => {
     if (!state.transcript) return;
     send({ id: ++nextId, cmd: "export", transcriptId: state.transcript.id, formats: [format], maxChars: state.chars, rtlMarks: state.rtl });
@@ -602,8 +482,6 @@ function wire() {
     send({ id, cmd: "save-text", text: state.benchReport, model: "sard-speed.txt" });
   };
   $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/sard" });
-  $("btn-plan").onclick = () => send({ cmd: "offer-plan" });
-  $("btn-ownkey").onclick = () => send({ cmd: "own-key" });
 
   send({ id: ++nextId, cmd: "env" });
 }

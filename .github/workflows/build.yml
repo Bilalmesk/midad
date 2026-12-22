@@ -53,11 +53,6 @@ jobs:
           # again.
           $toml = (Get-Content shell/Cargo.toml -Raw) -replace '(?m)^version\s*=\s*"[^"]*"', "version = `"$v`""
           Set-Content shell/Cargo.toml -Value $toml -NoNewline
-          # The PublikHQ module reports its own version in the self-test line, and
-          # it must not be the one from last release.
-          $rs = (Get-Content shell/src/publik.rs -Raw) -replace 'pub const APP_VERSION: &str = "[^"]*";', "pub const APP_VERSION: &str = `"$v`";"
-          Set-Content shell/src/publik.rs -Value $rs -NoNewline
-          Select-String -Path shell/Cargo.toml, shell/src/publik.rs -Pattern '^(version|pub const APP_VERSION)' | ForEach-Object { $_.Line }
           if (-not (Select-String -Path shell/Cargo.toml -Pattern "^version = `"$v`"" -Quiet)) { throw "the version was not stamped into Cargo.toml" }
 
       - name: Core tests
@@ -164,11 +159,6 @@ jobs:
           wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Sard-Setup-$v.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
 
-      # The proof publik counts is that the built app prints the module's own
-      # line. Without a token in the tree that line says the token is missing,
-      # which is the truth until a listing exists; what must never happen is the
-      # app printing nothing, because that would mean the gate is not on the
-      # start-up path of the build people install.
       # The artefact must agree with the tag before anything is published: the
       # binary says its own version, the files carry it in their names, and a
       # mismatch fails the build rather than shipping a wrong file name.
@@ -190,14 +180,63 @@ jobs:
           $stray = Get-ChildItem dist -Filter 'Sard-Setup-*.exe' | Where-Object { $_.Name -ne "Sard-Setup-$v.exe" }
           if ($stray) { throw "another version's installer is in dist: $($stray.Name)" }
 
-      - name: Self-test the built app
+      # The product claim, proved rather than traced: with the network actually
+      # off, the app transcribes a file from start to finish. The test proves the
+      # network is off inside itself, because a firewall rule that silently
+      # failed would otherwise let it pass with the network wide open.
+      - name: Transcribe with the network off
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:PUBLIK_SELF_TEST = '1'
-          $line = & dist/app/sard-shell.exe 2>&1 | Out-String
-          Write-Host $line.Trim()
-          if ($line -notmatch 'publik self-test:') { throw 'the built app printed no self-test line: the gate is not on its start-up path' }
+          $words = 'The quick brown fox jumps over the lazy dog near the river bank.'
+          $expect = @('quick','brown','fox','lazy','dog','river','bank')
+          $wav = Join-Path $PWD 'offline-speech.wav'
+
+          # The fixture comes from the machine's own speech synthesiser, so the
+          # words are known exactly and no audio file has to be committed.
+          $voice = New-Object -ComObject SAPI.SpVoice
+          $stream = New-Object -ComObject SAPI.SpFileStream
+          $stream.Open($wav, 3, $false)
+          $voice.AudioOutputStream = $stream
+          $voice.Speak($words)
+          $stream.Close()
+          Write-Host "fixture: $wav"
+
+          $rule = 'sard offline test'
+          Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
+          New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Profile Any | Out-Null
+          try {
+            # Prove the network is off before trusting anything that follows.
+            $reachable = $false
+            $detail = ''
+            try {
+              $client = New-Object Net.Sockets.TcpClient
+              $task = $client.ConnectAsync('1.1.1.1', 443)
+              if ($task.Wait(5000) -and $client.Connected) { $reachable = $true; $detail = 'connected to 1.1.1.1:443' }
+              else { $detail = 'connection timed out' }
+              $client.Close()
+            } catch { $detail = $_.Exception.Message }
+            Write-Host "network probe: reachable=$reachable ($detail)"
+            if ($reachable) { throw "the network is still up, so this test would prove nothing: $detail" }
+
+            # Now transcribe, offline, through the same core the app runs.
+            Set-Content -Path "$PWD\offline-in.txt" -Value (ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $wav; lang = 'en'; model = 'base' } -Compress)
+            $proc = Start-Process -FilePath "$PWD\dist\app\sard-core.exe" -PassThru -RedirectStandardInput "$PWD\offline-in.txt" -RedirectStandardOutput "$PWD\offline-out.txt" -RedirectStandardError "$PWD\offline-err.txt" -NoNewWindow
+            $proc.WaitForExit(180000) | Out-Null
+            if (-not $proc.HasExited) { $proc.Kill(); throw 'the offline transcription did not finish in three minutes' }
+            $out = Get-Content "$PWD\offline-out.txt" -Raw
+            Write-Host $out
+            if ($out -notmatch '"event":"result"') { throw "no result came back offline: $out" }
+            # The words, with case and punctuation ignored: a decode that returns
+            # one token still returns something, so "not empty" is not a check.
+            $flat = ($out.ToLower() -replace '[^\p{L}\s]', ' ')
+            foreach ($w in $expect) {
+              if ($flat -notmatch "\b$w\b") { throw "the offline transcript is missing the word '$w': $flat" }
+            }
+            Write-Host 'offline transcription: every expected word is present'
+          } finally {
+            Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
+          }
 
       - uses: actions/upload-artifact@v4
         with:

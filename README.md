@@ -1,8 +1,9 @@
 # Sard
 
 **Transcribe any video or audio file on your own computer.** Sard is a Windows
-desktop app: drop in a recording, get a transcript with timestamps, subtitles as
-SRT or VTT, and a summary. The speech never leaves the machine.
+desktop app: drop in a recording, get a transcript with timestamps and subtitles
+as SRT or VTT. The speech never leaves the machine, and nothing in the app
+reaches the network at all.
 
 Arabic is a first-class language here, not an afterthought: Arabic audio
 transcribes, Arabic subtitles are laid out right-to-left the way a player
@@ -27,9 +28,7 @@ that rather than a whisper model that will not run.*
   that break at the end of a sentence or a real pause, never in the middle of a
   word. Arabic lines keep their logical order and are marked for players that
   guess direction from the first character.
-- **SRT and VTT**, plus plain text and Markdown with the summary.
-- **A summary** when you ask for one, written by publik's AI. That is the only
-  part that leaves the machine, and only when you press Summarise.
+- **SRT and VTT**, plus plain text and Markdown.
 - **A queue and a real cancel.** A long file shows the position in the file, not
   a spinner, and cancelling actually stops the work.
 
@@ -184,9 +183,9 @@ language.
 - WiX 4 installer (`packaging/`): one obvious `Sard-Setup-<version>.exe`, with
   the MSI beside it.
 
-Transcription itself calls no service: whisper.cpp and ffmpeg run as local
-processes. publik's API is used for summaries, and the publik sign-in gate is
-part of the app.
+Sard calls no service at all: whisper.cpp, the Arabic engine and ffmpeg run as
+local processes on local files, there is no account, and the app downloads
+nothing. A model that is not bundled is a file you put in the models folder.
 
 ## Build
 
