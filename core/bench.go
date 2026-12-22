@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -63,10 +64,22 @@ func runBench(path, lang, model string) (map[string]any, error) {
 		"totalS":    round2(total),
 		"realTime":  round2(total / audio),
 		"stages":    []benchStage{{"probe", 0}, {"extract", round2(extractSeconds)}, {"engine", round2(engineSeconds)}},
-		"words":     len(tr.Segments),
+		"words":     countWords(tr),
 		"firstLine": firstLine(tr.Text),
 		"note":      tr.Note,
 	}, nil
+}
+
+func countWords(tr Transcript) int {
+	n := 0
+	for _, seg := range tr.Segments {
+		if len(seg.Words) > 0 {
+			n += len(seg.Words)
+			continue
+		}
+		n += len(strings.Fields(seg.Text))
+	}
+	return n
 }
 
 func round2(f float64) float64 { return float64(int(f*100+0.5)) / 100 }
