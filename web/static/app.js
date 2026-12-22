@@ -21,6 +21,7 @@ const I18N = {
     fastHint: "Skips the extra decode passes: about 20% faster on our test clip, and there it got one word and one web address wrong. Off by default.",
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
     save: "Saving", download: "Downloading", probe: "Reading the file",
+    detect: "Detecting the language",
   },
   ar: {
     newFile: "ملف جديد", library: "المكتبة", dropTitle: "أفلت ملف فيديو أو صوت",
@@ -37,6 +38,7 @@ const I18N = {
     measure: "قياس هذا الجهاز", saveReport: "حفظ التقرير",
     extract: "استخراج الصوت", load: "تحميل النموذج", transcribe: "جارٍ التفريغ",
     save: "الحفظ", download: "التحميل", probe: "قراءة الملف",
+    detect: "التعرّف على اللغة",
   },
 };
 
@@ -253,13 +255,53 @@ function startTranscribe(path, lang, model) {
   send({ id, cmd: "transcribe", path, lang: lang || state.lang, model: model || state.model, fast: state.fast });
 }
 
+// The core sends its detail line in English, because the same line goes into
+// the speed report and the log. The window says it in the interface language
+// while the sentence is fixed, and passes it through untouched when it carries
+// a number, a language code or an error: those must not be paraphrased.
+const DETAIL = {
+  en: {
+    "reading the file": "reading the file",
+    "extracting the audio track": "extracting the audio track",
+    "loading the Arabic engine": "loading the Arabic engine",
+    "saving the transcript": "saving the transcript",
+  },
+  ar: {
+    "reading the file": "قراءة الملف",
+    "extracting the audio track": "استخراج المسار الصوتي",
+    "loading the Arabic engine": "تحميل المحرّك العربي",
+    "saving the transcript": "حفظ النص",
+  },
+};
+// Examples the core sends: loading the base model, transcribing with whisper,
+// downloading the small model. The model and engine names stay as they are.
+// Split on the fixed ends rather than matched with a pattern: the page check
+// reads this file as code, and a pattern with a group in it looks like a call.
+const DETAIL_PATTERNS = [
+  { pre: "loading the ", post: " model", en: "loading the {0} model", ar: "تحميل نموذج {0}" },
+  { pre: "transcribing with ", post: "", en: "transcribing with {0}", ar: "التفريغ بواسطة {0}" },
+  { pre: "downloading the ", post: " model", en: "downloading the {0} model", ar: "تنزيل نموذج {0}" },
+];
+
+function detailText(detail) {
+  const exact = DETAIL[state.ui] && DETAIL[state.ui][detail];
+  if (exact) return exact;
+  for (const r of DETAIL_PATTERNS) {
+    const inner = detail.slice(r.pre.length, detail.length - r.post.length);
+    if (detail.startsWith(r.pre) && detail.endsWith(r.post) && inner.length > 0) {
+      return (state.ui === "ar" ? r.ar : r.en).replace("{0}", inner);
+    }
+  }
+  return detail;
+}
+
 function onProgress(ev) {
   if (!state.job || ev.job) state.job = ev.job;
   const label = t(ev.stage) || ev.stage;
   $("job-stage").textContent = label;
   $("job-percent").textContent = `${ev.percent}%`;
   $("bar-fill").style.width = `${ev.percent}%`;
-  if (ev.detail && ev.detail !== label) $("job-detail").textContent = ev.detail;
+  if (ev.detail && ev.detail !== label) $("job-detail").textContent = detailText(ev.detail);
   const elapsed = Math.round((Date.now() - state.startedAt) / 1000);
   $("job-time").textContent = elapsed > 2 ? `${elapsed}s` : "";
 }
