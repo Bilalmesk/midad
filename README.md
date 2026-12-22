@@ -74,6 +74,47 @@ Whisper `base` mangles the 25 s clip (الأشتماع for الاجتماع, أ�
 فريقى for فريق, الشكاء for الشكاوى, إشاشة for شاشة). Cohere makes no word errors
 at all, and it is faster than `base`: 30 s against 77 s on that clip.
 
+## Benchmark
+
+The numbers below are generated from `docs/bench-speed.tsv` and
+`docs/bench-detect.tsv` by `scripts/render-bench.py`; CI fails if the tables and
+the measurement files disagree. Nothing here is typed by hand.
+
+<!-- BEGIN bench -->
+### Speed
+
+Measured on one shared virtual core, which is the slowest machine this has run on.
+The Settings export on your own machine is the number that matters to you.
+
+| File | Audio | Engine time | Total | Times real time | Engine | Model | Quant | Machine |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ARAR001 | 70.9 s | 81.1 s | 81.1 s | 1.14x | cohere-transcribe-2.0-nano | cohere-nano | Q8_0 | 1 core, unknown (shared vCPU), linux/amd64 |
+| ARAR002 | 59.1 s | 68.8 s | 68.8 s | 1.16x | cohere-transcribe-2.0-nano | cohere-nano | Q8_0 | 1 core, unknown (shared vCPU), linux/amd64 |
+| ARAR003 | 78.2 s | 92.6 s | 92.6 s | 1.18x | cohere-transcribe-2.0-nano | cohere-nano | Q8_0 | 1 core, unknown (shared vCPU), linux/amd64 |
+| ARAR004 | 93.7 s | 114.4 s | 114.4 s | 1.22x | cohere-transcribe-2.0-nano | cohere-nano | Q8_0 | 1 core, unknown (shared vCPU), linux/amd64 |
+
+### Language detection
+
+Detection only: no transcription. Three lessons per language, from the same course
+corpus, so the comparison is fair. Every percentage carries the number of files
+behind it, and the files that were wrong are named rather than only counted.
+
+_No detection rows measured yet._
+<!-- END bench -->
+
+**What it does not prove.** The audio is studio-recorded course material: one
+voice at a time, no background noise, no accents, no crosstalk, no one talking
+over anyone. A noisy interview is a harder test than any file here, and real
+recordings will be harder than these. Detection is measured on three files per
+language, which is enough to see a language that goes wrong and not enough to
+put a decimal place on it.
+
+**How to reproduce.** Settings, then Export: the app runs the whole path on one
+file of yours and reports the same numbers - audio length, engine time, the
+multiple of real time, the model and quant that ran, and this machine's cores.
+Your numbers will differ from these, because your machine is not this one. The
+whole point of the export is that your number is the one that matters.
+
 ## What is proven, and what is not
 
 Measured, not hoped for:

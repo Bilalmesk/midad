@@ -64,6 +64,12 @@ jobs:
         working-directory: core
         run: go test ./...
 
+      # A claim nothing verifies is a claim that will drift: the README's
+      # benchmark tables are generated from docs/bench-*.tsv, and this fails if
+      # someone edits one without the other.
+      - name: The README benchmark matches the measurements
+        run: python scripts/render-bench.py --check
+
       - name: Core build
         working-directory: core
         run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/sard-core.exe .

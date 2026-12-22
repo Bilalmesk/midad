@@ -1,0 +1,7 @@
+# Speed, measured by the app's own bench path and by the same engine called
+# directly. One row per file. Seconds are wall clock.
+file	audio_s	engine_s	total_s	times_realtime	engine	model	quant	cores	cpu	os
+ARAR001	70.9	81.1	81.1	1.14	cohere-transcribe-2.0-nano	cohere-nano	Q8_0	1	unknown (shared vCPU)	linux/amd64
+ARAR002	59.1	68.8	68.8	1.16	cohere-transcribe-2.0-nano	cohere-nano	Q8_0	1	unknown (shared vCPU)	linux/amd64
+ARAR003	78.2	92.6	92.6	1.18	cohere-transcribe-2.0-nano	cohere-nano	Q8_0	1	unknown (shared vCPU)	linux/amd64
+ARAR004	93.7	114.4	114.4	1.22	cohere-transcribe-2.0-nano	cohere-nano	Q8_0	1	unknown (shared vCPU)	linux/amd64
