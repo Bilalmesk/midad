@@ -42,6 +42,14 @@ rate):
 | 10 s (14 reference words) | 35.7% | 14.3% | **0.0%** |
 | 25 s (33 reference words) | 33.3% | not run | **0.0%** |
 
+On real human speech, the four lessons of the 50LANGUAGES Arabic course that
+were measured (studio-recorded course audio, 60 to 85 seconds each) came out as
+correct Modern Standard Arabic on all four, at about 1.2 times real time on one
+slow core. That was a read-through against the lesson topics, not a word error
+rate: the published lesson texts were not available to score against. Course
+speech is clear and slow, one voice at a time; accents, noise and people talking
+over each other are not covered by it.
+
 Whisper `base` mangles the 25 s clip (الأشتماع for الاجتماع, أنتها for انتهى,
 فريقى for فريق, الشكاء for الشكاوى, إشاشة for شاشة). Cohere makes no word errors
 at all, and it is faster than `base`: 30 s against 77 s on that clip.

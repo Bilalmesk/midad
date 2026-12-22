@@ -77,6 +77,42 @@ second engine beside whisper-cli, because the whisper port in transcribe.cpp has
 no word timestamps while the Cohere path does. That is a deliberate design
 change, not a flag.
 
+## Real human speech: the 50LANGUAGES Arabic course
+
+Bilal sent a real Arabic corpus: 100 lessons of the 50LANGUAGES audio course,
+about an hour and forty minutes of human speech, mono 32 kHz. The readme allows
+private use and public schools, so it is measured here and never committed, put
+in CI or shipped.
+
+Four lessons were transcribed with the shipped Arabic engine (Cohere 2.0 nano
+Q8_0, one thread, this vCPU), chosen across the course:
+
+| Lesson | Audio | Wall clock | Real time factor | Words |
+| --- | --- | --- | --- | --- |
+| ARAR001 (People) | 70.9 s | 82.0 s | 1.16x | 78 |
+| ARAR002 (Family) | 59.1 s | 68.7 s | 1.16x | 68 |
+| ARAR010 (Yesterday, today, tomorrow) | 80.2 s | 95.6 s | 1.19x | 118 |
+| ARAR050 (In the swimming pool) | 84.9 s | 104.5 s | 1.23x | 130 |
+
+The output is correct Modern Standard Arabic, coherent and complete on every one
+of the four: the days of the week in lesson 10, the family vocabulary in lesson
+2, the pool questions in lesson 50 (أين الدش؟ هل الماء دافئ؟ سأخرج من الماء
+الآن), with the gender variants the course itself teaches.
+
+**This is a read-through, not a word error rate.** The published lesson texts
+were not retrievable in this run, so the four outputs were checked against the
+lesson topics and phrase lists rather than scored against a reference. Do not
+quote a percentage from this table.
+
+What it proves: the Arabic claim holds on real human voices, not only on
+synthetic speech, and the shipped engine runs at about 1.2 times real time on a
+single slow core. What it does not prove: accents, background noise, crosstalk
+or fast speech, because this is studio-recorded course material, one voice at a
+time, no overlap. A noisy interview is a harder test than any of these files.
+
+The whole corpus is about two hours of audio, which is two and a half hours of
+compute on this machine; four lessons were affordable, a hundred were not.
+
 ## What is not measured yet
 
 - Arabic WER on real recordings rather than synthetic speech.
