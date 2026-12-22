@@ -175,7 +175,7 @@ real recording in a real room. Real recordings will be harder.
 
 ## Install
 
-Download `Midad-Setup-<version>.exe` from
+Download `Midad-<version>-Setup.exe` from
 [Releases](https://github.com/Bilalmesk/midad/releases), run it, and press Next.
 The installer is unsigned, so Windows shows an unknown-publisher warning.
 
@@ -199,7 +199,7 @@ language.
 - Rust shell (`shell/`): a frameless window with WebView2, no browser and no
   localhost. The page is served from inside the binary on a private scheme.
 - Vanilla HTML, CSS and JS in `web/static`, no framework and no build step.
-- WiX 4 installer (`packaging/`): one obvious `Midad-Setup-<version>.exe`, with
+- WiX 4 installer (`packaging/`): one obvious `Midad-<version>-Setup.exe`, with
   the MSI beside it.
 
 Midad has no account and calls no service: whisper.cpp, the Arabic engine and
