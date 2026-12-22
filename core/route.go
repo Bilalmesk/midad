@@ -57,12 +57,18 @@ func decideRoute(lang string, prob float64) route {
 			Progress: "detected " + lang + " (" + pct(prob) + ")",
 		}
 	case specific:
+		// Arabic, but not sure enough to hand it to an engine that can only do
+		// Arabic. Whisper is told the language anyway: a ten second Arabic voice
+		// note left on auto comes back in Latin letters, which is unusable, and
+		// a wrong word in the right script beats a right-sounding word nobody
+		// can read. The second listen is what keeps Hebrew and Persian out of
+		// this branch.
 		return route{
-			Lang:     "auto",
+			Lang:     "ar",
 			Engine:   "whisper",
 			Unsure:   true,
-			Progress: "sounds Arabic but only " + pct(prob) + " sure; using whisper",
-			Note:     "This sounded Arabic with only " + pct(prob) + " confidence, so whisper transcribed it instead of the Arabic engine. If the text looks wrong, set the language by hand.",
+			Progress: "sounds Arabic, " + pct(prob) + " sure; whisper, told Arabic",
+			Note:     "This sounded Arabic with only " + pct(prob) + " confidence, so whisper transcribed it as Arabic rather than using the Arabic engine. If the text looks wrong, set the language by hand.",
 		}
 	case prob >= pinThreshold:
 		// Not Arabic, and the guess is worth telling whisper. The note is the
@@ -85,14 +91,18 @@ func decideRoute(lang string, prob float64) route {
 	}
 }
 
-// secondListenWorthwhile says whether a file is long enough that a second,
-// longer listen has new audio in it. Pure, so the boundary is tested without a
-// model.
-func secondListenWorthwhile(durationMs float64) bool {
+// probeSeconds is how much audio the second listen asks for: sixty seconds, or
+// the whole file when it is shorter than that. Pure, so the bound is tested
+// without a model.
+func probeSeconds(durationMs float64) int {
 	if durationMs <= 0 {
-		return true // length unknown: let the listens run
+		return 60 // length unknown: ask for the full window
 	}
-	return durationMs >= 35000
+	seconds := int(durationMs/1000) + 1
+	if seconds > 60 {
+		return 60
+	}
+	return seconds
 }
 
 // detectRoute is the whole language decision: a thirty second listen, and a
@@ -116,21 +126,14 @@ func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (rout
 		return r, 1, elapsed(), nil
 	}
 
-	// A second listen has to have something new to hear. Measured on a ten
-	// second clip, a second listen of the same ten seconds cost another 26 s
-	// and returned the same answer, so a file only a little longer than the
-	// first probe is not listened to twice.
-	if !secondListenWorthwhile(durationMs) {
-		return r, 1, elapsed(), nil
-	}
-	// Bound it by the file's own length too: sixty seconds is right on a course
-	// lesson and silly on a thirty-five second note.
-	seconds := 60
-	if durationMs > 0 && durationMs < 60000 {
-		seconds = int(durationMs/1000) + 1
-	}
+	// Always a second listen when the first was unsure, whatever the length.
+	// A short file is where a wrong guess hurts most - a ten second Arabic voice
+	// note is the commonest thing anyone transcribes - so length is not the
+	// test; cost is reported separately in the bench instead. The window is the
+	// smaller of sixty seconds and the file's own length, so it never asks for
+	// audio that is not there.
 	longer := filepath.Join(tmp, "probe-long.wav")
-	if err := firstSeconds(ctx, src, longer, seconds); err != nil {
+	if err := firstSeconds(ctx, src, longer, probeSeconds(durationMs)); err != nil {
 		return r, 1, elapsed(), nil
 	}
 	lang2, prob2, err := detectLanguage(ctx, longer)

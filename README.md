@@ -55,9 +55,11 @@ Persian on the bundled `base` model comes out in correct Persian script but with
 poor accuracy: the model transliterates names it does not know ("Copyright,
 Goethe Verlag" arrives as phonetically spelled Persian). With the language left
 to auto-detect it is worse, coming back as Latin letters, which is why the app
-pins the best guess for whisper rather than letting it choose. The routing is
-right and the model is the limitation; a bigger model or a better one per
-language is a separate piece of work.
+pins the best guess for whisper rather than letting it choose. The guess is made
+twice when the first listen is unsure - a longer second listen, sixty seconds or
+the whole file - because thirty seconds called Hebrew Arabic and sixty called it
+Hebrew. The routing is right and the model is the limitation; a bigger model or a
+better one per language is a separate piece of work.
 
 Whisper `base` mangles the 25 s clip (الأشتماع for الاجتماع, أنتها for انتهى,
 فريقى for فريق, الشكاء for الشكاوى, إشاشة for شاشة). Cohere makes no word errors

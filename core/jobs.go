@@ -269,6 +269,10 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		return
 	}
 	detectedNote := ""
+	// Which engine runs is the route's decision, not the language's: Arabic
+	// guessed with low confidence is pinned to whisper, and only a confident
+	// Arabic guess reaches the engine that can do nothing else.
+	engine := ""
 	// Which language is this? Detection reads the first thirty seconds, not the
 	// whole file, so a two-hour recording does not wait to learn that it needs a
 	// different engine.
@@ -279,14 +283,18 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		if r, listens, seconds, err := detectRoute(ctx, req.Path, tmp, media.Duration); err == nil {
 			job.set("detect", 19, r.Progress)
 			req.Lang = r.Lang
+			engine = r.Engine
 			detectedNote = r.Note
 			job.detected(listens, seconds)
 		}
 	}
 
+	if engine == "" {
+		engine = engineFor(req.Lang)
+	}
 	started := time.Now()
 	var tr Transcript
-	if isArabic(req.Lang) {
+	if engine == "cohere" {
 		// Arabic runs on Cohere, which on our own clips makes no word errors
 		// where whisper base makes one in three, and is faster than base.
 		if cohereModelPath() == "" || transcribeCLIPath() == "" {
@@ -346,7 +354,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	if tr.Model == "" {
 		tr.Model = req.Model
 	}
-	if isArabic(req.Lang) && tr.Engine != "whisper.cpp (fallback)" {
+	if tr.Engine == "cohere-transcribe-2.0-nano" {
 		tr.Model = "cohere-nano"
 	}
 	if detectedNote != "" {

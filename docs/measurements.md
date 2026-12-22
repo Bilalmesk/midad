@@ -145,10 +145,55 @@ engine and produced fluent-looking Arabic words that are not Persian.
 
 Two bars now, from this data: 0.75 to believe a language at all, and 0.90 to send
 audio to the Arabic engine (real Arabic scores 0.97, so nothing genuine is lost).
-Below the bar the app says in the transcript that the guess was unsure and lets
-whisper decide per window. On top of that, `scriptMismatch` reads the finished
-text and reports Persian (پ چ ژ گ) or Hebrew letters in a transcript labelled
-Arabic, because the output is the last place that mistake can be caught.
+
+Three changes came after this table was first measured, each of them measured
+too:
+
+- **Detection runs on `base`, not `tiny`.** The table above was `tiny`. On the
+  same audio, `tiny` called Hebrew Arabic at 0.68 where `base` calls it Hebrew at
+  0.65. A detector that cannot tell the two apart is not a detector.
+- **An unsure guess gets a second, longer listen**, and the surer listen wins:
+  Hebrew 0.68 as Arabic from 30 s becomes 0.65 as Hebrew from 60 s; Persian 0.31
+  becomes 0.64, over the pinning bar. Which listen wins is a pure function
+  (`secondListen`) with tests, not two `if`s in the job runner.
+- **Arabic below the engine bar is pinned to whisper in Arabic**, not left on
+  auto. A ten second Arabic voice note on auto came back in Latin letters
+  ("Copyright? Good to fallak, stand back"), which is unreadable; on the same
+  clip the second listen also lifted the confidence to 0.97, so it went to
+  Cohere and came back correct: "دورة صوتية مجانية بلغات عديدة". The rule is
+  only safe because the second listen moves Hebrew and Persian away from Arabic
+  first.
+
+`scriptMismatch` still reads the finished text and reports Persian (پ چ ژ گ) or
+Hebrew letters in a transcript labelled Arabic, because the output is the last
+place that mistake can be caught.
+
+What the second listen costs, measured on this one-core machine: a ten second
+clip spends 52.7 s deciding its language - two listens, 5.3 times the audio's own
+length - and 63.7 s in total. The bench reports detection as its own stage, with
+the number of listens and that time as a share of the audio, so the cost shows up
+in the Settings export instead of hiding in the total. On a multi-core machine it
+is seconds; that has not been measured here.
+
+## Quantisation of the Arabic engine
+
+The Arabic engine ships as Q8_0. Smaller quants were run on the same slice of
+ARAR050, one thread, same language, to see whether a smaller download produces
+the same words. Twenty second slice:
+
+| Quant | Size | Run | Text |
+| --- | --- | --- | --- |
+| Q8_0 | 528 MB | 23 s | baseline, 22 words |
+| Q5_K_M | 386 MB | 61 s | identical to Q8_0, character for character |
+| Q4_K_M | 335 MB | 60 s | same words, **punctuation lost** (خمسون for خمسون.) |
+
+Forty second slice: Q8_0 finished in 48.1 s, and Q6_K (421 MB) loaded but
+produced no output before 108 s, twice. That is a fail, not a slow pass.
+
+Q8_0 stays the default. Every smaller quant here is two and a half times slower
+on this machine, and the smallest one loses sentence punctuation; a smaller
+download is not worth slower and worse. The speed work is threads, not
+compression.
 
 ## What is not measured yet
 

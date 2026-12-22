@@ -304,9 +304,13 @@ func TestRouteNeverSendsUncertainAudioToALanguageEngine(t *testing.T) {
 		pin  string
 		note bool
 	}{
-		{"ar", 0.97, "cohere", "ar", false},   // real Arabic
-		{"ar", 0.68, "whisper", "auto", true}, // Hebrew read as Arabic: never pinned
-		{"ar", 0.899, "whisper", "auto", true},
+		{"ar", 0.97, "cohere", "ar", false}, // real Arabic
+		// Arabic below the engine bar is pinned to whisper in Arabic, not left
+		// on auto: a ten second Arabic note on auto comes back in Latin letters,
+		// which nobody can read. The second listen is what keeps Hebrew (0.65 on
+		// a longer listen) and Persian (0.64) out of this branch.
+		{"ar", 0.68, "whisper", "ar", true},
+		{"ar", 0.899, "whisper", "ar", true},
 		{"ar", 0.90, "cohere", "ar", false},
 		{"fa", 0.64, "whisper", "fa", true},  // Persian: pinned, with a note
 		{"fa", 0.91, "whisper", "fa", false}, // believed, but no Persian engine
@@ -389,23 +393,64 @@ func TestSecondListen(t *testing.T) {
 	}
 }
 
-// The second listen is skipped when there is nothing more to hear: a file no
-// longer than the first probe plus a few seconds.
-func TestSecondListenNeedsMoreAudio(t *testing.T) {
-	// No model and no audio here: this only asserts the boundary is deliberate
-	// and reachable, which is what the comment in detectRoute claims.
+// A short Arabic clip, unsure on the first listen, ends up pinned to Arabic and
+// in Arabic script. This is the decision test for the worst outcome the product
+// had: a ten second voice note coming back in Latin letters.
+func TestShortArabicClipIsPinnedToArabic(t *testing.T) {
+	// The first listen is unsure: whisper called it Arabic at 0.68.
+	first := decideRoute("ar", 0.68)
+	if first.Lang != "ar" || first.Engine != "whisper" {
+		t.Fatalf("short Arabic pinned %q on %q, want ar on whisper", first.Lang, first.Engine)
+	}
+	if !strings.Contains(first.Note, "Arabic") {
+		t.Fatalf("note does not name the language: %q", first.Note)
+	}
+	// A second listen on the same short audio says the same thing, so the route
+	// stands rather than falling back to auto.
+	if r2, ok := secondListen("ar", 0.68, "ar", 0.68); ok {
+		t.Fatalf("a second listen that agrees changed the route to %+v", r2)
+	}
+	// Arabic script is what that pin produces, and the guard accepts it.
+	arabic := "مرحبا بكم في هذا التسجيل القصير"
+	if note := scriptMismatch(first.Lang, arabic); note != "" {
+		t.Fatalf("Arabic script rejected for a pinned Arabic route: %s", note)
+	}
+	// The failure this replaced: the same clip on auto came back like this.
+	latin := "Copyright? Good to fallak. Stand back."
+	if first.Lang == "auto" && scriptMismatch("ar", latin) == "" {
+		t.Fatal("a Latin transcription of an Arabic pin must not pass the guard")
+	}
+}
+
+// With two listens, the two languages that used to be read as Arabic resolve
+// away from it, which is what makes pinning Arabic below the engine bar safe.
+func TestSecondListenRescuesPersianAndHebrewFromArabic(t *testing.T) {
+	for _, c := range []struct {
+		lang2 string
+		prob2 float64
+	}{{"he", 0.65}, {"fa", 0.64}} {
+		r, ok := secondListen("ar", 0.68, c.lang2, c.prob2)
+		if !ok || r.Lang != c.lang2 || r.Engine != "whisper" {
+			t.Fatalf("second listen %s at %.2f: taken=%v route=%+v", c.lang2, c.prob2, ok, r)
+		}
+	}
+}
+
+// The second listen's window is sixty seconds or the whole file, whichever is
+// smaller, so it never asks for audio that is not there.
+func TestProbeSeconds(t *testing.T) {
 	for _, c := range []struct {
 		ms   float64
-		want bool
+		want int
 	}{
-		{10000, false},
-		{34000, false},
-		{35000, true},
-		{70000, true},
+		{0, 60},
+		{10000, 11},
+		{30000, 31},
+		{60000, 60},
+		{600000, 60},
 	} {
-		got := secondListenWorthwhile(c.ms)
-		if got != c.want {
-			t.Fatalf("%.0f ms: worthwhile=%v want %v", c.ms, got, c.want)
+		if got := probeSeconds(c.ms); got != c.want {
+			t.Fatalf("%.0f ms: window %d, want %d", c.ms, got, c.want)
 		}
 	}
 }
