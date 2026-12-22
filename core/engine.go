@@ -85,13 +85,14 @@ func envInfo() map[string]any {
 		})
 	}
 	return map[string]any{
-		"ffmpeg":  ffmpegPath(),
-		"ffprobe": ffprobePath(),
-		"whisper": whisperPath(),
-		"threads": threads(),
-		"models":  models,
-		"dataDir": dataDir(),
-		"version": appVersion,
+		"cohereEngine": transcribeCLIPath(),
+		"ffmpeg":       ffmpegPath(),
+		"ffprobe":      ffprobePath(),
+		"whisper":      whisperPath(),
+		"threads":      threads(),
+		"models":       models,
+		"dataDir":      dataDir(),
+		"version":      appVersion,
 	}
 }
 

@@ -135,7 +135,7 @@ function renderModels(models) {
     name.textContent = `${m.name} · ${m.sizeMb} MB`;
     const note = document.createElement("div");
     note.className = "m-note";
-    note.textContent = m.note || "";
+    note.textContent = `${m.note || ""}${m.engine === "cohere" ? " (Arabic engine)" : ""}`;
     left.append(name, note);
     const btn = document.createElement("button");
     btn.className = "ghost";
@@ -214,8 +214,12 @@ function onResult(ev) {
     onEnv({ ...(state.env || {}), models: r.models });
     if (entry.kind === "model-then-transcribe" && state.pendingPath) {
       const path = state.pendingPath;
+      const model = state.pendingModel;
       state.pendingPath = null;
-      startTranscribe(path, state.pendingLang || "ar", "small");
+      state.pendingModel = null;
+      // Arabic runs on the Cohere model it just downloaded; whisper is only the
+      // fallback, so nothing here names a whisper model.
+      startTranscribe(path, state.pendingLang || "ar", model);
     }
   }
 }
@@ -232,7 +236,9 @@ function onError(ev) {
 function renderTranscript(tr) {
   $("tr-name").textContent = tr.name || "Transcript";
   const mins = Math.round((tr.durationMs || 0) / 60000);
-  $("tr-meta").textContent = [tr.lang, tr.model, `${mins} min`, `${(tr.elapsedMs / 1000).toFixed(0)}s to transcribe`]
+  // The engine is shown because Arabic runs on Cohere and everything else on
+  // whisper, and a fallback has to be visible rather than guessed at.
+  $("tr-meta").textContent = [tr.lang, tr.engine || tr.model, `${mins} min`, `${(tr.elapsedMs / 1000).toFixed(0)}s to transcribe`]
     .filter(Boolean).join(" · ");
   const lines = $("lines");
   lines.innerHTML = "";
@@ -337,6 +343,7 @@ function showNeedsModel(info) {
     box.hidden = true;
     state.pendingPath = state.lastPath;
     state.pendingLang = info.lang;
+    state.pendingModel = info.model;
     const id = ++nextId;
     pending.set(id, { kind: "model-then-transcribe" });
     send({ id, cmd: "download-model", model: info.model });

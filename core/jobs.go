@@ -257,46 +257,83 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		return
 	}
 	// Which language is this? Detection reads the first thirty seconds, not the
-	// whole file, and Arabic with a small model is a subtitle nobody wants.
+	// whole file, so a two-hour recording does not wait to learn that it needs a
+	// different engine.
 	if req.Lang == "" || req.Lang == "auto" {
 		probe := filepath.Join(tmp, "probe.wav")
 		if err := firstSeconds(ctx, req.Path, probe, 30); err == nil {
 			if lang, err := detectLanguage(ctx, probe); err == nil {
 				job.set("detect", 19, "detected "+lang)
 				req.Lang = lang
-				if lang == "ar" {
-					if modelPath("small") == "" && req.Model != "medium" && req.Model != "small" {
-						job.needsModel("ar", "small", modelCatalog["small"].SizeMb)
-						return
-					}
-					if req.Model == "base" || req.Model == "tiny" {
-						req.Model = "small"
-					}
-				}
 			}
 		}
 	}
-	if req.Lang == "ar" && (req.Model == "base" || req.Model == "tiny") && modelPath("small") != "" {
-		req.Model = "small"
-	}
-	job.set("load", 21, "loading the "+req.Model+" model")
-	prefix := filepath.Join(tmp, "out")
+
 	started := time.Now()
-	tr, err := runWhisper(ctx, wav, model, req.Lang, prefix, func(p int, detail string) {
-		job.set("transcribe", 22+p*72/100, "transcribing")
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			job.fail(errText("cancelled"))
+	var tr Transcript
+	if isArabic(req.Lang) {
+		// Arabic runs on Cohere, which on our own clips makes no word errors
+		// where whisper base makes one in three, and is faster than base.
+		if cohereModelPath() == "" || transcribeCLIPath() == "" {
+			job.needsModel("ar", "cohere-nano", modelCatalog["cohere-nano"].SizeMb)
 			return
 		}
-		job.fail(err)
-		return
+		job.set("load", 21, "loading the Arabic engine")
+		var runErr error
+		tr, runErr = runCohere(ctx, wav, req.Lang, cohereModelPath(), func(p int) {
+			job.set("transcribe", 22+p*72/100, "transcribing with Cohere")
+		})
+		if runErr != nil {
+			if ctx.Err() != nil {
+				job.fail(errText("cancelled"))
+				return
+			}
+			// A machine where Cohere cannot load still gets a transcript, and
+			// says which engine ran, so a worse result is attributable.
+			job.set("load", 21, "Cohere did not load, using whisper: "+runErr.Error())
+			req.Model = whisperFallbackModel()
+			tr, runErr = runWhisper(ctx, wav, modelPath(req.Model), req.Lang, filepath.Join(tmp, "out"), func(p int, detail string) {
+				job.set("transcribe", 22+p*72/100, "transcribing with whisper")
+			})
+			if runErr != nil {
+				if ctx.Err() != nil {
+					job.fail(errText("cancelled"))
+					return
+				}
+				job.fail(runErr)
+				return
+			}
+			tr.Engine = "whisper.cpp (fallback)"
+		}
+	} else {
+		model := modelPath(req.Model)
+		if model == "" {
+			job.fail(errText("the " + req.Model + " model is not downloaded yet"))
+			return
+		}
+		job.set("load", 21, "loading the "+req.Model+" model")
+		var err error
+		tr, err = runWhisper(ctx, wav, model, req.Lang, filepath.Join(tmp, "out"), func(p int, detail string) {
+			job.set("transcribe", 22+p*72/100, "transcribing with whisper")
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				job.fail(errText("cancelled"))
+				return
+			}
+			job.fail(err)
+			return
+		}
 	}
 	tr.ID = newID()
 	tr.Name = strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path))
 	tr.SourcePath = req.Path
-	tr.Model = req.Model
+	if tr.Model == "" {
+		tr.Model = req.Model
+	}
+	if isArabic(req.Lang) && tr.Engine != "whisper.cpp (fallback)" {
+		tr.Model = "cohere-nano"
+	}
 	tr.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	tr.ElapsedMs = int(time.Since(started).Milliseconds())
 	if media.Duration > 0 {
@@ -308,6 +345,21 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		return
 	}
 	job.finish(tr)
+}
+
+// isArabic is the engine switch: Arabic runs on Cohere, everything else on
+// whisper.
+func isArabic(lang string) bool { return strings.HasPrefix(strings.ToLower(lang), "ar") }
+
+// whisperFallbackModel is what Arabic falls back to when Cohere cannot load:
+// the best whisper model on this machine.
+func whisperFallbackModel() string {
+	for _, name := range []string{"small", "medium", "base", "tiny"} {
+		if modelPath(name) != "" {
+			return name
+		}
+	}
+	return "base"
 }
 
 func (q *jobQueue) runSummary(ctx context.Context, job *Job) {

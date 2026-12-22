@@ -58,6 +58,19 @@ jobs:
           if (-not $exe) { throw 'whisper-cli.exe was not built' }
           Copy-Item $exe.FullName dist/app/tools/
 
+      # The Arabic engine. transcribe.cpp is MIT and builds with the same
+      # CMake toolchain whisper.cpp uses.
+      - name: Build transcribe.cpp
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone --depth 1 --branch v0.6.0 https://github.com/handy-computer/transcribe.cpp transcribe
+          cmake -S transcribe -B transcribe/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build transcribe/build --config Release -j 4
+          $exe = Get-ChildItem -Path transcribe/build -Recurse -Filter transcribe-cli.exe | Select-Object -First 1
+          if (-not $exe) { throw 'transcribe-cli.exe was not built' }
+          Copy-Item $exe.FullName dist/app/tools/
+
       - name: Fetch ffmpeg
         shell: pwsh
         run: |

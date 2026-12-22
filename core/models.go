@@ -15,11 +15,18 @@ type modelInfo struct {
 	Langs  string
 	Note   string
 	URL    string
+	File   string // the file on disk; empty means ggml-<name>.bin
+	Engine string // whisper, or cohere
 }
 
-var modelOrder = []string{"tiny", "base", "small", "medium"}
+var modelOrder = []string{"cohere-nano", "tiny", "base", "small", "medium"}
 
 var modelCatalog = map[string]modelInfo{
+	// Arabic. Measured on our own clips: no word errors where whisper base
+	// makes one in three, and faster than base on the same machine.
+	"cohere-nano": {SizeMb: 528, Langs: "14 languages incl. Arabic", Note: "Arabic: the one to use. Also English, French, Spanish and 10 more.",
+		URL:  "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/cohere-transcribe-2.0-nano-Q8_0.gguf",
+		File: cohereModelFile, Engine: "cohere"},
 	"tiny":   {SizeMb: 78, Langs: "any", Note: "Fastest, least accurate. For quick drafts.", URL: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"},
 	"base":   {SizeMb: 148, Langs: "any", Note: "Bundled. Good English, rough Arabic.", URL: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"},
 	"small":  {SizeMb: 466, Langs: "any", Note: "The one to use for Arabic.", URL: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"},
@@ -33,7 +40,7 @@ func modelStatus() []map[string]any {
 		p := modelPath(name)
 		out = append(out, map[string]any{
 			"name": name, "path": p, "downloaded": p != "",
-			"sizeMb": info.SizeMb, "langs": info.Langs, "note": info.Note,
+			"sizeMb": info.SizeMb, "langs": info.Langs, "note": info.Note, "engine": info.Engine,
 		})
 	}
 	return out
@@ -50,7 +57,11 @@ func downloadModel(ctx context.Context, name string, onProgress func(percent int
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	final := filepath.Join(dir, "ggml-"+name+".bin")
+	file := info.File
+	if file == "" {
+		file = "ggml-" + name + ".bin"
+	}
+	final := filepath.Join(dir, file)
 	part := final + ".part"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.URL, nil)

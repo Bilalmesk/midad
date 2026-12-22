@@ -13,6 +13,23 @@ Rules that are not negotiable:
 - Commits are Bilal Meskine / Bilalmesk, with no AI or tool branding anywhere.
 - Tests green before a push. Never commit a session file or a key.
 
+## A flag that disables itself
+
+`whisper-cli -dtw <preset>` computes word times by attention alignment instead of
+whisper's probability guess, which starts a word 50 to 220 ms late. It silently
+does nothing when flash attention is on: whisper prints
+`dtw_token_timestamps is not supported with flash_attn - disabling` and returns
+the guess. The text is identical, so the output looks correct either way; only
+the `t_dtw` fields in the JSON show it (all `-1`). The app passes `-nfa -dtw
+<preset>` together. When adding a flag that changes timing, check the timing
+fields, never the text.
+
+## Two engines
+
+Arabic runs on Cohere through transcribe.cpp, everything else on whisper.cpp,
+behind one call that returns text plus word times (`runCohere`, `runWhisper`).
+A new feature belongs in the shared pipeline, not in either engine.
+
 ## publik API
 
 - Base URL: https://publikhq.com/api/v1 (OpenAI Chat Completions, Responses, Anthropic Messages)

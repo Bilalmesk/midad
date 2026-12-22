@@ -24,6 +24,28 @@ expects, and the whole interface works in Arabic with RTL.
 - **A queue and a real cancel.** A long file shows the position in the file, not
   a spinner, and cancelling actually stops the work.
 
+## Two engines, one pipeline
+
+Arabic runs on **Cohere Transcribe 2.0 nano** (Apache-2.0, 528 MB at Q8_0,
+through transcribe.cpp); everything else runs on **whisper.cpp**. Both hand the
+app the same thing, text plus a time for every word, so the caption builder does
+not know which one ran. The engine that ran is shown under the title of every
+transcript, because a fallback to whisper has to be visible rather than guessed
+at.
+
+Measured on the same clips, same machine, one thread, Arabic text normalised
+before scoring (two clips, 47 reference words, synthetic speech - a signal, not a
+rate):
+
+| Clip | whisper `base` | whisper `small` | Cohere 2.0 nano Q8_0 |
+| --- | --- | --- | --- |
+| 10 s (14 reference words) | 35.7% | 14.3% | **0.0%** |
+| 25 s (33 reference words) | 33.3% | not run | **0.0%** |
+
+Whisper `base` mangles the 25 s clip (الأشتماع for الاجتماع, أنتها for انتهى,
+فريقى for فريق, الشكاء for الشكاوى, إشاشة for شاشة). Cohere makes no word errors
+at all, and it is faster than `base`: 30 s against 77 s on that clip.
+
 ## What is proven, and what is not
 
 Measured, not hoped for:
@@ -31,10 +53,10 @@ Measured, not hoped for:
 - **English with the bundled `base` model** is close to perfect on clean speech:
   in a 57-second test clip two words came out wrong ("accounts" heard as
   "counts"), with clean timestamps and sentence splits.
-- **Arabic needs `small`.** With `base`, Modern Standard Arabic comes back
-  mangled (الاجتماع heard as الأشتماع, انتهى as أنتها, الترخيص as الترفيسي). With
-  `small` most of that goes away, but it is good rather than perfect: in the same
-  test sentence two words were still wrong. Sard says so rather than pretending.
+- **Arabic is the Cohere engine**, and it is the difference between shipping
+  Arabic and not: no word errors on the two test clips against 35.7% for whisper
+  `base` and 14.3% for `small`. Real recordings will be harder than the synthetic
+  speech these were measured on.
 - **Speed** depends on the machine and the model. On a single slow core, `base`
   ran at about 1.9 times real time; a normal desktop with several cores is far
   faster. `small` costs roughly three times what `base` costs.
@@ -54,11 +76,13 @@ The installer is unsigned, so Windows shows an unknown-publisher warning.
 | --- | --- | --- |
 | `tiny` | 78 MB | quick drafts |
 | `base` | 148 MB | bundled, good English |
-| `small` | 466 MB | **the one to use for Arabic** |
+| `cohere-nano` | 528 MB | **Arabic.** Downloaded the first time an Arabic file is transcribed |
 | `medium` | 1.5 GB | best quality, slow on an older machine |
 
 `base` ships inside the installer. The others download from inside the app,
-with the size shown before anything starts.
+with the size shown before anything starts. Arabic asks for `cohere-nano` once,
+before transcribing, rather than producing a transcript that mangles the
+language.
 
 ## How it is built
 

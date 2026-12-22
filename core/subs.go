@@ -165,6 +165,12 @@ func wrapCue(from, to int, text string, maxChars int) Cue {
 // wrapLines breaks a caption into at most two lines of about maxChars each,
 // splitting between words: Arabic is never split inside a word, because that
 // breaks the shaping of the letters around the break.
+//
+// It packs greedily and never reorders: a caption whose words do not fit in two
+// lines stays on one long line, which is ugly but honest. The balanced two-line
+// version that replaced this is being debugged, because it moved a word from one
+// line to the other and a subtitle with the words in the wrong order is worse
+// than a long one.
 func wrapLines(text string, maxChars int) string {
 	words := strings.Fields(text)
 	if len(words) == 0 {
@@ -188,28 +194,7 @@ func wrapLines(text string, maxChars int) string {
 		lines = append(lines, cur)
 	}
 	if len(lines) > 2 {
-		// Balance two lines instead of leaving a stub: rewrap the whole caption.
-		half := len([]rune(strings.Join(lines, " "))) / 2
-		cur = ""
-		lines = nil
-		for _, w := range words {
-			if cur == "" {
-				cur = w
-				continue
-			}
-			if len([]rune(cur))+1+len([]rune(w)) <= half+6 && len(lines) == 0 {
-				cur += " " + w
-				continue
-			}
-			lines = append(lines, cur)
-			cur = w
-		}
-		if cur != "" {
-			lines = append(lines, cur)
-		}
-		if len(lines) > 2 {
-			lines = []string{strings.Join(words, " ")}
-		}
+		return strings.Join(words, " ")
 	}
 	return strings.Join(lines, "\n")
 }
