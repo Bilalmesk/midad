@@ -283,9 +283,66 @@ const DETAIL_PATTERNS = [
   { pre: "downloading the ", post: " model", en: "downloading the {0} model", ar: "تنزيل نموذج {0}" },
 ];
 
+// The language names the detection line can carry, in the interface language.
+// A name this table does not know is shown as the core sent it: a word the page
+// cannot translate is still information, and hiding it would be worse.
+const LANG_AR = {
+  Arabic: "العربية", Chinese: "الصينية", Dutch: "الهولندية", English: "الإنجليزية",
+  French: "الفرنسية", German: "الألمانية", Hebrew: "العبرية", Hindi: "الهندية",
+  Italian: "الإيطالية", Japanese: "اليابانية", Korean: "الكورية", Persian: "الفارسية",
+  Polish: "البولندية", Portuguese: "البرتغالية", Russian: "الروسية", Spanish: "الإسبانية",
+  Swahili: "السواحيلية", Turkish: "التركية", Ukrainian: "الأوكرانية", Urdu: "الأردية",
+};
+const LANG_AR_BY_CODE = {
+  ar: "العربية", de: "الألمانية", en: "الإنجليزية", es: "الإسبانية", fa: "الفارسية",
+  fr: "الفرنسية", he: "العبرية", hi: "الهندية", it: "الإيطالية", ja: "اليابانية",
+  ko: "الكورية", nl: "الهولندية", pl: "البولندية", pt: "البرتغالية", ru: "الروسية",
+  sw: "السواحيلية", tr: "التركية", uk: "الأوكرانية", ur: "الأردية", zh: "الصينية",
+};
+
+// "Hebrew (67%)" as two pieces, or null when the line is not that shape.
+function nameAndPercent(s) {
+  if (!s.endsWith(")")) return null;
+  const open = s.lastIndexOf(" (");
+  if (open < 0) return null;
+  return [s.slice(0, open), s.slice(open + 2, s.length - 1)];
+}
+
+// The detection line is a sentence about a language and a number, so it cannot
+// live in a fixed table. These four are the shapes the core sends; anything
+// else comes back empty and is shown as it arrived.
+function detectText(detail) {
+  const unsureEnd = "; letting the model decide";
+  if (detail.startsWith("not sure this is ") && detail.endsWith(unsureEnd)) {
+    const np = nameAndPercent(detail.slice(17, detail.length - unsureEnd.length));
+    if (np) return "لست متأكداً أنها " + (LANG_AR[np[0]] || np[0]) + " (" + np[1] + ")؛ سيقرر النموذج";
+  }
+  const heard = "heard as ";
+  if (detail.startsWith(heard)) {
+    const np = nameAndPercent(detail.slice(heard.length));
+    if (np) return "سُمعت كأنها " + (LANG_AR[np[0]] || np[0]) + " (" + np[1] + ")";
+  }
+  const found = "detected ";
+  if (detail.startsWith(found)) {
+    const np = nameAndPercent(detail.slice(found.length));
+    if (np) return "تعرّفنا على " + (LANG_AR_BY_CODE[np[0]] || LANG_AR[np[0]] || np[0]) + " (" + np[1] + ")";
+  }
+  const sounds = "sounds Arabic, ";
+  const soundsEnd = " sure; whisper, told Arabic";
+  if (detail.startsWith(sounds) && detail.endsWith(soundsEnd)) {
+    const p = detail.slice(sounds.length, detail.length - soundsEnd.length);
+    return "تبدو عربية بثقة " + p + "؛ يُفرَّغ ب whisper مع إخباره أنها العربية";
+  }
+  return "";
+}
+
 function detailText(detail) {
   const exact = DETAIL[state.ui] && DETAIL[state.ui][detail];
   if (exact) return exact;
+  if (state.ui === "ar") {
+    const detected = detectText(detail);
+    if (detected) return detected;
+  }
   for (const r of DETAIL_PATTERNS) {
     const inner = detail.slice(r.pre.length, detail.length - r.post.length);
     if (detail.startsWith(r.pre) && detail.endsWith(r.post) && inner.length > 0) {
