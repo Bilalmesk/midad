@@ -17,6 +17,8 @@ const I18N = {
     source: "Source code", speed: "Speed",
     speedHint: "Transcribe one file and see how fast this computer is. The report can be saved and sent.",
     measure: "Measure this PC", saveReport: "Save report",
+    fastDecode: "Faster, a little rougher",
+    fastHint: "Skips the extra decode passes: about 20% faster on our test clip, and there it got one word and one web address wrong. Off by default.",
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
     save: "Saving", download: "Downloading", probe: "Reading the file",
   },
@@ -39,7 +41,7 @@ const I18N = {
 };
 
 const state = {
-  lang: "auto", model: "base", chars: 42, rtl: true, ui: "en",
+  lang: "auto", model: "base", chars: 42, rtl: true, ui: "en", fast: false,
   env: null, job: null, transcript: null, startedAt: 0,
 };
 
@@ -248,7 +250,7 @@ function startTranscribe(path, lang, model) {
   state.startedAt = Date.now();
   const id = ++nextId;
   pending.set(id, { kind: "transcribe" });
-  send({ id, cmd: "transcribe", path, lang: lang || state.lang, model: model || state.model });
+  send({ id, cmd: "transcribe", path, lang: lang || state.lang, model: model || state.model, fast: state.fast });
 }
 
 function onProgress(ev) {
@@ -494,6 +496,13 @@ function wire() {
     pending.set(id, { kind: "save-report" });
     send({ id, cmd: "save-text", text: state.benchReport, model: "midad-speed.txt" });
   };
+  $("chk-fast").onchange = (e) => {
+    state.fast = e.target.checked;
+    try { localStorage.setItem("midad.fast", state.fast ? "1" : "0"); } catch {}
+  };
+  try { state.fast = localStorage.getItem("midad.fast") === "1"; } catch {}
+  $("chk-fast").checked = state.fast;
+
   $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/midad" });
 
   send({ id: ++nextId, cmd: "env" });

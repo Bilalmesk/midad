@@ -24,6 +24,10 @@ type Request struct {
 	MaxChars     int      `json:"maxChars,omitempty"`
 	Text         string   `json:"text,omitempty"`
 	RTLMarks     *bool    `json:"rtlMarks,omitempty"`
+	// Fast asks whisper for the cheap decode: one candidate instead of five.
+	// Measured 19% faster on a 30 s clip and one word plus one web address
+	// wrong there, so it is an option a person turns on, never the default.
+	Fast bool `json:"fast,omitempty"`
 }
 
 // Response is one line of JSON on stdout: an event, a result or an error.
@@ -172,7 +176,7 @@ func handle(req Request, jobs *jobQueue) {
 		})
 
 	case "bench":
-		r, err := runBench(req.Path, req.Lang, req.Model)
+		r, err := runBench(req.Path, req.Lang, req.Model, req.Fast)
 		if err != nil {
 			fail(err)
 			return

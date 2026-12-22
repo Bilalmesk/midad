@@ -196,7 +196,7 @@ func extractAudio(ctx context.Context, src, dst string, totalMs float64, onProgr
 }
 
 // runWhisper runs the bundled whisper-cli and turns its JSON into segments.
-func runWhisper(ctx context.Context, wav, model, lang, prefix string, onProgress func(percent int, detail string)) (Transcript, error) {
+func runWhisper(ctx context.Context, wav, model, lang, prefix string, fast bool, onProgress func(percent int, detail string)) (Transcript, error) {
 	wp := whisperPath()
 	if wp == "" {
 		return Transcript{}, errText("whisper-cli is missing from this build")
@@ -220,6 +220,10 @@ func runWhisper(ctx context.Context, wav, model, lang, prefix string, onProgress
 	}
 	if lang != "" && lang != "auto" {
 		args = append(args, "-l", lang)
+	}
+	// The cheap decode: one beam and one candidate instead of five of each.
+	if fast {
+		args = append(args, "-bs", "1", "-bo", "1")
 	}
 	cmd := exec.CommandContext(ctx, wp, args...)
 	stderr, err := cmd.StderrPipe()

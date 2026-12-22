@@ -19,7 +19,7 @@ type benchStage struct {
 	Seconds float64 `json:"seconds"`
 }
 
-func runBench(path, lang, model string) (map[string]any, error) {
+func runBench(path, lang, model string, fast bool) (map[string]any, error) {
 	started := time.Now()
 	media, err := probe(path)
 	if err != nil {
@@ -59,7 +59,7 @@ func runBench(path, lang, model string) (map[string]any, error) {
 		tr, err = runCohere(context.Background(), wav, lang, cohereModelPath(), func(int) {})
 	} else {
 		engine = "whisper"
-		tr, err = runWhisper(context.Background(), wav, modelPath(model), lang, filepath.Join(tmp, "out"), func(int, string) {})
+		tr, err = runWhisper(context.Background(), wav, modelPath(model), lang, filepath.Join(tmp, "out"), fast, func(int, string) {})
 	}
 	if err != nil {
 		return nil, err

@@ -168,6 +168,11 @@
           <button class="ghost" id="btn-bench" data-i18n="measure">Measure this PC</button>
           <button class="ghost" id="btn-bench-save" data-i18n="saveReport" hidden>Save report</button>
         </div>
+        <label class="check">
+          <input type="checkbox" id="chk-fast">
+          <span data-i18n="fastDecode">Faster, a little rougher</span>
+        </label>
+        <p class="hint" data-i18n="fastHint">Skips the extra decode passes: about 20% faster on our test clip, and there it got one word and one web address wrong. Off by default.</p>
         <pre class="bench" id="bench-out" hidden></pre>
       </section>
       <section>

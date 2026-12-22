@@ -321,7 +321,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 			// says which engine ran, so a worse result is attributable.
 			job.set("load", 21, "Cohere did not load, using whisper: "+runErr.Error())
 			req.Model = whisperFallbackModel()
-			tr, runErr = runWhisper(ctx, wav, modelPath(req.Model), req.Lang, filepath.Join(tmp, "out"), func(p int, detail string) {
+			tr, runErr = runWhisper(ctx, wav, modelPath(req.Model), req.Lang, filepath.Join(tmp, "out"), req.Fast, func(p int, detail string) {
 				job.set("transcribe", 22+p*72/100, "transcribing with whisper")
 			})
 			if runErr != nil {
@@ -342,7 +342,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		}
 		job.set("load", 21, "loading the "+req.Model+" model")
 		var err error
-		tr, err = runWhisper(ctx, wav, model, req.Lang, filepath.Join(tmp, "out"), func(p int, detail string) {
+		tr, err = runWhisper(ctx, wav, model, req.Lang, filepath.Join(tmp, "out"), req.Fast, func(p int, detail string) {
 			job.set("transcribe", 22+p*72/100, "transcribing with whisper")
 		})
 		if err != nil {
