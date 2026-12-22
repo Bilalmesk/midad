@@ -47,9 +47,40 @@ Before: `شكرا لحضوركم هذا الاشتماع البرد الأول` 
 After: the same transcript breaks at 30 characters and at the pause, two cues
 of two lines each. A caption is never re-merged across a comma or a conjunction.
 
+## Arabic: whisper against Cohere Transcribe 2.0 nano
+
+Same clips, same machine, one thread, text normalised before scoring (diacritics
+removed, alef/ya/ta-marbuta unified, punctuation stripped). Reference is the text
+the clips were spoken from.
+
+| Clip | whisper `base` | whisper `small` | Cohere 2.0 nano Q8_0 |
+| --- | --- | --- | --- |
+| 10 s (14 reference words) | 35.7% | 14.3% | **0.0%** |
+| 25 s (33 reference words) | 33.3% | not run (too slow here) | **0.0%** |
+
+What the errors look like on the 25 s clip. whisper `base`:
+`الأشتماع` for الاجتماع, `أنتها` for انتهى, `فريقى` for فريق, `الشكاء` for
+الشكاوى, `فرقة` for فرق, `إشاشة` for شاشة. Cohere: no word errors at all, only
+the missing colon after البند الأول, which whisper does not produce either.
+
+Speed, one thread, same 25 s clip: whisper `base` 77 s, Cohere nano 30 s.
+`small` is roughly three times `base`, so about 110 s on this machine.
+
+The model: Apache-2.0, 456M parameters, 528 MB at Q8_0, word timestamps marked
+supported and verified in transcribe.cpp's own catalog, 14 languages including
+Arabic. Its published FLEURS Arabic WER is 10.42% against 32.15% for whisper
+`small`, and these two clips agree with that direction.
+
+**Caveats, so nobody over-reads this.** Two clips, 47 reference words, synthetic
+speech. That is a signal, not a rate. Cohere also needs transcribe.cpp as a
+second engine beside whisper-cli, because the whisper port in transcribe.cpp has
+no word timestamps while the Cohere path does. That is a deliberate design
+change, not a flag.
+
 ## What is not measured yet
 
-- Arabic word error rate for the models Sard ships, against any other model.
-  The README claims "good rather than perfect" from one clip, which is an
-  observation, not a rate.
+- Arabic WER on real recordings rather than synthetic speech.
 - Speed on a normal multi-core Windows machine. Everything here is one vCPU.
+- Cohere on the languages Sard offers outside its 14 (Turkish and Urdu are not
+  in its list), which is why it would be an Arabic engine rather than a
+  replacement for whisper.
