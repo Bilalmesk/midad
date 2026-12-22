@@ -24,6 +24,18 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The version comes from the tag, so a release can never ship an installer
+      # named after the version before it.
+      - name: Work out the version
+        id: v
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref }}"
+          if ($ref -like 'refs/tags/v*') { $v = "${{ github.ref_name }}".Substring(1) } else { $v = '0.0.0' }
+          if ($v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "the tag is not a x.y.z version: $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "version $v"
+
       - name: Make the output folders
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path dist/app/tools, dist/app/models | Out-Null
@@ -114,9 +126,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
           $ext = @('-ext','WixToolset.UI.wixext','-ext','WixToolset.Util.wixext','-ext','WixToolset.Bal.wixext')
-          wix build packaging/sard.wxs @ext -arch x64 -o dist/sard-0.1.0-x64.msi
+          $v = "${{ steps.v.outputs.version }}"
+          wix build packaging/sard.wxs @ext -arch x64 -d Version=$v -o "dist/sard-$v-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
-          wix build packaging/bundle.wxs @ext -arch x64 -o dist/Sard-Setup-0.1.0.exe
+          wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Sard-Setup-$v.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
 
       # The proof publik counts is that the built app prints the module's own
@@ -137,13 +150,13 @@ jobs:
         with:
           name: sard-windows
           path: |
-            dist/Sard-Setup-0.1.0.exe
-            dist/sard-0.1.0-x64.msi
+            dist/Sard-Setup-*.exe
+            dist/sard-*-x64.msi
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/Sard-Setup-0.1.0.exe
-            dist/sard-0.1.0-x64.msi
+            dist/Sard-Setup-*.exe
+            dist/sard-*-x64.msi

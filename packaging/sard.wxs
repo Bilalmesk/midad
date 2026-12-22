@@ -4,7 +4,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="Sard" Manufacturer="Bilal Meskine" Version="0.1.0"
+  <Package Name="Sard" Manufacturer="Bilal Meskine" Version="$(var.Version)"
            UpgradeCode="6f3a2d84-51b7-4c0e-9a26-7d4f8e1b3c59" Scope="perUser">
     <MajorUpgrade Schedule="afterInstallExecute"
                   DowngradeErrorMessage="A newer version of Sard is already installed." />
