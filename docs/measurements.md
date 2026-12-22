@@ -116,27 +116,31 @@ compute on this machine; four lessons were affordable, a hundred were not.
 ## Language detection, and the language it guesses wrong
 
 The first thirty seconds of each 50LANGUAGES lesson, whisper's own
-detect-and-exit (`-dl`, tiny model). This is what decides which engine runs, so
-a wrong guess is not cosmetic.
+detect-and-exit (`-dl`), run as the app runs it: tiny first, base only when tiny
+is unsure. Seconds are on one thread of this one-core machine.
 
-| File | Detected | Confidence | Right? |
+| File | tiny | base | What the app does |
 | --- | --- | --- | --- |
-| Arabic ARAR001 | ar | 0.97 | yes |
-| Persian FAFA001 | **ar** | 0.64 | no |
-| Persian FAFA010 | fa | 0.31 | unsure |
-| Persian FAFA050 | fa | 0.91 | yes |
-| Hebrew HEHE001 | **ar** | 0.68 | no |
-| Hindi HIHI001 | hi | 0.64 | yes, low |
-| Hindi HIHI050 | hi | 0.91 | yes |
-| Urdu URUR001 | **en** | 0.28 | no |
-| Ukrainian UKUK001 | **ru** | 0.23 | no |
-| Turkish TRTR001 | tr | not measured | |
-| Spanish ESES001 | es | 0.84 | yes |
-| Portuguese PTPT001 | pt | 0.92 | yes |
-| German DEDE001 | de | 0.99 | yes |
-| Japanese JAJA001 / 050 | ja | 0.96 / 0.99 | yes |
-| Chinese ZHZH001 / 050 | zh | 0.94 / 0.99 | yes |
-| Swahili SWSW001 | sw | 0.35 | unsure |
+| Arabic ARAR001 | ar 0.97 | not run, tiny was sure | Cohere engine |
+| Persian FAFA001 | ar 0.644 | en 0.407 | unsure, whisper on auto: Latin letters |
+| Hebrew HEHE001 | ar 0.680 | **he 0.635** | pinned Hebrew: right script |
+| Hindi HIHI001 | hi 0.644 | **hi 0.890** | pinned Hindi |
+| Urdu URUR001 | **en 0.279** | **ar 0.452** | unsure, below the pinning bar: Latin letters |
+| Ukrainian UKUK001 | **ru 0.227** | **uk 0.803** | pinned Ukrainian |
+| Turkish TRTR001 | tr 0.977 | not run | pinned Turkish |
+| Spanish ESES001 | es 0.842 | not run | pinned Spanish |
+| Portuguese PTPT001 | pt 0.916 | not run | pinned Portuguese |
+| German DEDE001 | de 0.994 | not run | pinned German |
+| Japanese JAJA001 | ja 0.958 | not run | pinned Japanese |
+| Chinese ZHZH001 | zh 0.943 | not run | pinned Chinese |
+| Swahili SWSW001 | sw 0.347 | en 0.594 | unsure, whisper on auto |
+
+Tiny is right on the six confident files and pays 11 s instead of 27 s for the
+privilege. Base earns its run on every file tiny was unsure about: it names
+Hebrew, Hindi and Ukrainian correctly, all three of which tiny got wrong or
+refused to call. Persian and Urdu stay wrong from both detectors, and both come
+back in Latin letters; the app's answer to that is the language control, not a
+better guess.
 
 The pattern that matters: **Arabic is where the right-to-left languages land.**
 Persian and Hebrew both came back as Arabic, at 0.64 and 0.68, which is high
