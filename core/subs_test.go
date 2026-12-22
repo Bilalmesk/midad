@@ -120,3 +120,108 @@ func TestReadWhisperJSON(t *testing.T) {
 		t.Fatalf("joined word: %+v", words[1])
 	}
 }
+
+func TestDTWTimeWinsOverTheGuess(t *testing.T) {
+	raw := `{"result":{"language":"en"},"transcription":[
+	  {"offsets":{"from":0,"to":2000},"text":" Thanks for joining",
+	   "tokens":[{"text":" Thanks","offsets":{"from":50,"to":320},"t_dtw_start":0,"t_dtw":28,"p":0.9,"id":1},
+	             {"text":" for","offsets":{"from":400,"to":510},"t_dtw_start":28,"t_dtw":44,"p":0.9,"id":2},
+	             {"text":" joining","offsets":{"from":510,"to":860},"t_dtw_start":44,"t_dtw":72,"p":0.9,"id":3}]}]}`
+	dir := t.TempDir()
+	path := dir + "/out.json"
+	if err := writeFileForTest(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := readWhisperJSON(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := tr.Segments[0].Words
+	if len(words) != 3 {
+		t.Fatalf("words: %+v", words)
+	}
+	if words[0].From != 0 || words[0].To != 280 {
+		t.Fatalf("first word should use the alignment time, got %d-%d", words[0].From, words[0].To)
+	}
+	if words[2].From != 440 || words[2].To != 720 {
+		t.Fatalf("last word should use the alignment time, got %d-%d", words[2].From, words[2].To)
+	}
+}
+
+func TestWithoutAlignmentTheGuessIsUsed(t *testing.T) {
+	raw := `{"result":{"language":"en"},"transcription":[
+	  {"offsets":{"from":0,"to":900},"text":" hello there",
+	   "tokens":[{"text":" hello","offsets":{"from":120,"to":400},"t_dtw_start":-1,"t_dtw":-1,"p":0.9,"id":1},
+	             {"text":" there","offsets":{"from":400,"to":800},"t_dtw_start":-1,"t_dtw":-1,"p":0.9,"id":2}]}]}`
+	dir := t.TempDir()
+	path := dir + "/out.json"
+	if err := writeFileForTest(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := readWhisperJSON(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := tr.Segments[0].Words
+	if words[0].From != 120 || words[1].To != 800 {
+		t.Fatalf("expected the probability times, got %+v", words)
+	}
+}
+
+func TestDTWPresetNames(t *testing.T) {
+	cases := map[string]string{
+		"ggml-base.bin": "base", "ggml-small.bin": "small", "ggml-medium.bin": "medium",
+		"ggml-large-v3.bin": "large.v3", "ggml-large-v3-turbo.bin": "large.v3.turbo",
+		"ggml-unknown.bin": "",
+	}
+	for file, want := range cases {
+		if got := dtwPreset(file); got != want {
+			t.Fatalf("%s: want %q, got %q", file, want, got)
+		}
+	}
+}
+
+func TestArabicGetsTheTighterLimit(t *testing.T) {
+	if got := captionLimit("ar", 42); got != 30 {
+		t.Fatalf("Arabic should get 30 characters, got %d", got)
+	}
+	if got := captionLimit("en", 42); got != 42 {
+		t.Fatalf("English should keep 42, got %d", got)
+	}
+	if got := captionLimit("ar", 0); got != 30 {
+		t.Fatalf("the default should also be 30 in Arabic, got %d", got)
+	}
+}
+
+func TestArabicBreaksAtAConjunction(t *testing.T) {
+	words := []Word{
+		{From: 0, To: 400, Text: "انتهى"}, {From: 400, To: 800, Text: "فريق"},
+		{From: 800, To: 1200, Text: "البرمجة"}, {From: 1200, To: 1600, Text: "من"},
+		{From: 1600, To: 2000, Text: "العمل"}, {From: 2000, To: 2400, Text: "و"},
+		{From: 2400, To: 2800, Text: "بدأ"}, {From: 2800, To: 3200, Text: "الاختبار"},
+	}
+	tr := Transcript{Lang: "ar", Segments: []Segment{{From: 0, To: 3200, Text: "x", Words: words}}}
+	cues := BuildCues(tr, 42)
+	if len(cues) < 2 {
+		t.Fatalf("expected a break at the conjunction, got %d cue(s): %+v", len(cues), cues)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(cues[1].Text), "و") {
+		t.Fatalf("the conjunction should start the next line, got %q", cues[1].Text)
+	}
+}
+
+func TestArabicCommaSplits(t *testing.T) {
+	words := []Word{
+		{From: 0, To: 500, Text: "شكرا"}, {From: 500, To: 900, Text: "لحضوركم"},
+		{From: 900, To: 1400, Text: "هذا"}, {From: 1400, To: 1900, Text: "الاجتماع،"},
+		{From: 1900, To: 2300, Text: "البند"}, {From: 2300, To: 2700, Text: "الأول"},
+	}
+	tr := Transcript{Lang: "ar", Segments: []Segment{{From: 0, To: 2700, Text: "x", Words: words}}}
+	cues := BuildCues(tr, 42)
+	if len(cues) < 2 {
+		t.Fatalf("the Arabic comma should end a caption, got %d cue(s): %+v", len(cues), cues)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(cues[0].Text), "،") {
+		t.Fatalf("first cue should end at the comma, got %q", cues[0].Text)
+	}
+}

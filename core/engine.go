@@ -210,6 +210,12 @@ func runWhisper(ctx context.Context, wav, model, lang, prefix string, onProgress
 		"-of", prefix,
 		"--print-progress",
 	}
+	// Word times from attention alignment rather than from whisper's own
+	// probability guess. It needs flash attention off, which costs about one
+	// per cent of the run and is worth it: the guess starts a word late.
+	if preset := dtwPreset(filepath.Base(model)); preset != "" {
+		args = append(args, "-nfa", "-dtw", preset)
+	}
 	if lang != "" && lang != "auto" {
 		args = append(args, "-l", lang)
 	}
@@ -266,15 +272,8 @@ func readWhisperJSON(path string) (Transcript, error) {
 				From int `json:"from"`
 				To   int `json:"to"`
 			} `json:"offsets"`
-			Text   string `json:"text"`
-			Tokens []struct {
-				Text    string `json:"text"`
-				Offsets struct {
-					From int `json:"from"`
-					To   int `json:"to"`
-				} `json:"offsets"`
-				P float64 `json:"p"`
-			} `json:"tokens"`
+			Text   string         `json:"text"`
+			Tokens []whisperToken `json:"tokens"`
 		} `json:"transcription"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
@@ -301,14 +300,34 @@ func readWhisperJSON(path string) (Transcript, error) {
 
 // wordsFromTokens joins the sub-word tokens into words, keeping each word's
 // own start and end.
-func wordsFromTokens(tokens []struct {
+type whisperToken struct {
 	Text    string `json:"text"`
 	Offsets struct {
 		From int `json:"from"`
 		To   int `json:"to"`
 	} `json:"offsets"`
-	P float64 `json:"p"`
-}) []Word {
+	TDTWStart *int    `json:"t_dtw_start"`
+	TDTW      *int    `json:"t_dtw"`
+	P         float64 `json:"p"`
+}
+
+// tokenStart and tokenEnd prefer the alignment time whenever whisper gives one;
+// t_dtw is in the same 10 ms frames as the offsets.
+func tokenStart(t whisperToken) int {
+	if t.TDTWStart != nil && *t.TDTWStart >= 0 {
+		return *t.TDTWStart * 10
+	}
+	return t.Offsets.From
+}
+
+func tokenEnd(t whisperToken) int {
+	if t.TDTW != nil && *t.TDTW >= 0 {
+		return *t.TDTW * 10
+	}
+	return t.Offsets.To
+}
+
+func wordsFromTokens(tokens []whisperToken) []Word {
 	var words []Word
 	for _, t := range tokens {
 		if strings.HasPrefix(t.Text, "[_") || strings.HasPrefix(t.Text, "<|") {
@@ -321,17 +340,36 @@ func wordsFromTokens(tokens []struct {
 			continue
 		}
 		if lead || len(words) == 0 {
-			words = append(words, Word{From: t.Offsets.From, To: t.Offsets.To, Text: piece, P: t.P})
+			words = append(words, Word{From: tokenStart(t), To: tokenEnd(t), Text: piece, P: t.P})
 		} else {
 			w := &words[len(words)-1]
 			w.Text += piece
-			w.To = t.Offsets.To
+			w.To = tokenEnd(t)
 			if t.P < w.P || w.P == 0 {
 				w.P = t.P
 			}
 		}
 	}
 	return words
+}
+
+// dtwPreset maps a model file to the alignment preset whisper-cli knows. The
+// file name is ggml-<name>.bin, and the presets are the same words.
+func dtwPreset(file string) string {
+	name := strings.TrimSuffix(strings.TrimPrefix(file, "ggml-"), ".bin")
+	switch name {
+	case "tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en":
+		return name
+	case "large-v1":
+		return "large.v1"
+	case "large-v2":
+		return "large.v2"
+	case "large-v3":
+		return "large.v3"
+	case "large-v3-turbo":
+		return "large.v3.turbo"
+	}
+	return ""
 }
 
 func firstLine(s string) string {

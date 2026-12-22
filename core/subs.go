@@ -18,10 +18,47 @@ type Cue struct {
 // BuildCues turns a transcript into captions. With word timings it starts a new
 // caption at a sentence end, at a pause of 0.6 s or more, or when the line is
 // full, which is what makes the timing feel exact rather than approximate.
-func BuildCues(tr Transcript, maxChars int) []Cue {
-	if maxChars <= 0 {
-		maxChars = 42
+// captionLimit is the one place that knows how wide a caption may be in each
+// script. Latin lines fit about 42 characters; Arabic is a connected script
+// whose words are long and whose readers expect shorter lines, so it gets 30
+// and breaks at conjunctions, the way Arabic subtitling is normally done.
+func captionLimit(lang string, requested int) int {
+	if requested <= 0 {
+		requested = 42
 	}
+	if isComplexScript(lang) {
+		return requested * 30 / 42
+	}
+	return requested
+}
+
+// isComplexScript reports the languages that need the tighter rule.
+func isComplexScript(lang string) bool {
+	lang = strings.ToLower(lang)
+	for _, p := range []string{"ar", "fa", "ur", "he", "ckb", "ps", "sd", "ug"} {
+		if strings.HasPrefix(lang, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// conjunctions are the words a reader expects a new line to start with. The
+// list is WhisperX's Arabic set, in Go, because copying their code would also
+// copy a bug: their comma table has no Arabic entry, so the Arabic comma never
+// splits there.
+var conjunctions = map[string]bool{
+	"و": true, "أو": true, "او": true, "لكن": true, "لأن": true, "لان": true,
+	"بينما": true, "عندما": true, "حيث": true, "كما": true, "إذا": true, "اذا": true,
+	"الذي": true, "التي": true, "ثم": true, "بل": true, "حتى": true,
+}
+
+func BuildCues(tr Transcript, maxChars int) []Cue {
+	maxChars = captionLimit(tr.Lang, maxChars)
+	complex := isComplexScript(tr.Lang)
+	// The shortest piece worth its own caption, before a conjunction or a comma
+	// may start a new line.
+	minSplit := maxChars / 2
 	var cues []Cue
 	budget := maxChars * 2 // two lines of text
 	for _, seg := range tr.Segments {
@@ -51,6 +88,10 @@ func BuildCues(tr Transcript, maxChars int) []Cue {
 			to = w.To
 			length += len([]rune(w.Text)) + 1
 			endsSentence := strings.ContainsAny(w.Text, ".!?؟۔…")
+			// The Arabic comma and semicolon end a clause, so they break a line
+			// once the line is worth reading.
+			endsClause := complex && strings.ContainsAny(w.Text, "،؛")
+			startsConjunction := complex && conjunctions[w.Text]
 			pause := 0
 			if i+1 < len(seg.Words) {
 				pause = seg.Words[i+1].From - w.To
@@ -60,6 +101,22 @@ func BuildCues(tr Transcript, maxChars int) []Cue {
 			// forces a break, and a caption never runs past 8 seconds.
 			if endsSentence || (pause >= 500 && length >= maxChars) || length >= budget || to-from >= 8000 {
 				flush()
+				continue
+			}
+			if endsClause && length >= minSplit {
+				flush()
+				continue
+			}
+			// A conjunction starts the next line rather than trailing the last.
+			if startsConjunction && length-len([]rune(w.Text))-1 >= minSplit {
+				cur = cur[:len(cur)-1]
+				to = cur[len(cur)-1].To
+				length -= len([]rune(w.Text)) + 1
+				flush()
+				from = w.From
+				cur = []Word{w}
+				to = w.To
+				length = len([]rune(w.Text)) + 1
 			}
 		}
 		flush()
@@ -71,7 +128,10 @@ func BuildCues(tr Transcript, maxChars int) []Cue {
 		if n := len(merged); n > 0 {
 			prev := &merged[n-1]
 			combined := len([]rune(prev.Text)) + len([]rune(c.Text)) + 1
-			if (c.To-c.From < 1000 || prev.To-prev.From < 1000) && combined <= budget && strings.Count(prev.Text, "\n")+strings.Count(c.Text, "\n") <= 1 {
+			// Never undo a break that punctuation or a conjunction asked for.
+			trimmed := strings.TrimSpace(prev.Text)
+			endsMark := trimmed != "" && strings.ContainsAny(trimmed[len(trimmed)-1:], "\u060c\u061b.!?\u061f")
+			if !endsMark && (c.To-c.From < 1000 || prev.To-prev.From < 1000) && combined <= maxChars && strings.Count(prev.Text, "\n")+strings.Count(c.Text, "\n") <= 1 {
 				prev.Text = wrapLines(strings.ReplaceAll(prev.Text, "\n", " ")+" "+strings.ReplaceAll(c.Text, "\n", " "), maxChars)
 				prev.To = c.To
 				continue
