@@ -46,8 +46,19 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.v.outputs.version }}"
-          (Get-Content shell/Cargo.toml -Raw) -replace '(?m)^version = ".*"$', "version = `"$v`"" | Set-Content shell/Cargo.toml -NoNewline
-          Select-String -Path shell/Cargo.toml -Pattern '^version' | ForEach-Object { $_.Line }
+          # No `$` anchor on the line: this checkout has CRLF endings, and .NET's
+          # multiline `$` does not match before `\r\n`, so the anchored pattern
+          # silently matched nothing and every build kept the version in the
+          # repository. The check below is there so that cannot happen quietly
+          # again.
+          $toml = (Get-Content shell/Cargo.toml -Raw) -replace '(?m)^version\s*=\s*"[^"]*"', "version = `"$v`""
+          Set-Content shell/Cargo.toml -Value $toml -NoNewline
+          # The PublikHQ module reports its own version in the self-test line, and
+          # it must not be the one from last release.
+          $rs = (Get-Content shell/src/publik.rs -Raw) -replace 'pub const APP_VERSION: &str = "[^"]*";', "pub const APP_VERSION: &str = `"$v`";"
+          Set-Content shell/src/publik.rs -Value $rs -NoNewline
+          Select-String -Path shell/Cargo.toml, shell/src/publik.rs -Pattern '^(version|pub const APP_VERSION)' | ForEach-Object { $_.Line }
+          if (-not (Select-String -Path shell/Cargo.toml -Pattern "^version = `"$v`"" -Quiet)) { throw "the version was not stamped into Cargo.toml" }
 
       - name: Core tests
         working-directory: core
