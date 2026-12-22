@@ -240,7 +240,9 @@ jobs:
                 $n = $readTask.Result
                 if ($n -eq 0) { break }
                 [void]$sb.Append($buf, 0, $n)
-                if ($sb.ToString() -match '"event":"result"') { break }
+                # A "result" also comes back for the queue acknowledgement, so
+                # the wait is for the transcript itself: segments and a text.
+                if ($sb.ToString() -match '"segments"') { break }
                 $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
               }
             }
@@ -248,7 +250,7 @@ jobs:
             Write-Host $out
             try { $proc.StandardInput.Close() } catch {}
             if (-not $proc.HasExited) { $proc.Kill() }
-            if ($out -notmatch '"event":"result"') { throw "no result came back offline: $out" }
+            if ($out -notmatch '"segments"') { throw "no transcript came back offline: $out" }
 
             # The words, with case and punctuation ignored: a decode that returns
             # one token still returns something, so "not empty" is not a check.
