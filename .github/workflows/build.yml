@@ -156,7 +156,7 @@ jobs:
           $v = "${{ steps.v.outputs.version }}"
           wix build packaging/midad.wxs @ext -arch x64 -d Version=$v -o "dist/midad-$v-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
-          wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Midad-Setup-$v.exe"
+          wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Midad-$v-Setup.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
 
       # The artefact must agree with the tag before anything is published: the
@@ -174,10 +174,10 @@ jobs:
           # tag, which is the check that stops a wrong-named installer shipping.
           if ($v -eq '0.0.0') { $v = ($said -split ' ')[1] }
           if ($said -ne "midad $v") { throw "the binary says '$said' but the build version is $v" }
-          foreach ($f in @("dist/Midad-Setup-$v.exe", "dist/midad-$v-x64.msi")) {
+          foreach ($f in @("dist/Midad-$v-Setup.exe", "dist/midad-$v-x64.msi")) {
             if (-not (Test-Path $f)) { throw "expected $f, and it is not there" }
           }
-          $stray = Get-ChildItem dist -Filter 'Midad-Setup-*.exe' | Where-Object { $_.Name -ne "Midad-Setup-$v.exe" }
+          $stray = Get-ChildItem dist -Filter 'Midad-*-Setup.exe' | Where-Object { $_.Name -ne "Midad-$v-Setup.exe" }
           if ($stray) { throw "another version's installer is in dist: $($stray.Name)" }
 
       # The product claim, proved rather than traced: with the network actually
@@ -267,7 +267,7 @@ jobs:
         with:
           name: midad-windows
           path: |
-            dist/Midad-Setup-*.exe
+            dist/Midad-*-Setup.exe
             dist/midad-*-x64.msi
 
       - name: Release
@@ -275,5 +275,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/Midad-Setup-*.exe
+            dist/Midad-*-Setup.exe
             dist/midad-*-x64.msi

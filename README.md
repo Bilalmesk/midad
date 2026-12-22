@@ -21,6 +21,11 @@ the window frame and the native dropdown popups come from the Windows build.*
 *Arabic runs on its own engine whatever the model list says, so the control shows
 that rather than a whisper model that will not run.*
 
+The installer is about 250 MB because the work is inside it: the whisper model
+that transcribes, the Arabic engine, ffmpeg, and the two transcription binaries.
+Nothing is fetched on first run and nothing is fetched during a transcription,
+which is the trade this app makes - a large download once, no service after it.
+
 ## What it does
 
 - **Any file, no conversion step.** MP4, MKV, MOV, WebM, AVI, MP3, M4A, WAV,
