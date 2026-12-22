@@ -62,19 +62,25 @@
       <Component Id="SardCoreExe">
         <File Id="SardCoreExeFile" Source="dist\app\sard-core.exe" KeyPath="yes" />
       </Component>
-      <Component Id="SardDocs">
-        <File Id="SardLicense" Source="dist\app\LICENSE" />
-        <File Id="SardReadme" Source="dist\app\README.md" KeyPath="yes" />
+      <Component Id="SardLicense">
+        <File Id="SardLicenseFile" Source="dist\app\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component Id="SardReadme">
+        <File Id="SardReadmeFile" Source="dist\app\README.md" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
     <!-- ffmpeg and whisper-cli are what actually read the file and the speech;
          the app has no other engine and calls no service to transcribe. -->
     <ComponentGroup Id="Tools" Directory="INSTALLFOLDER">
-      <Component Id="SardTools">
-        <File Id="SardFFmpeg" Source="dist\app\tools\ffmpeg.exe" />
-        <File Id="SardFFprobe" Source="dist\app\tools\ffprobe.exe" />
-        <File Id="SardWhisper" Source="dist\app\tools\whisper-cli.exe" KeyPath="yes" />
+      <Component Id="SardFFmpeg">
+        <File Id="SardFFmpegFile" Source="dist\app\tools\ffmpeg.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SardFFprobe">
+        <File Id="SardFFprobeFile" Source="dist\app\tools\ffprobe.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SardWhisper">
+        <File Id="SardWhisperFile" Source="dist\app\tools\whisper-cli.exe" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
