@@ -106,11 +106,19 @@ jobs:
           wix build packaging/bundle.wxs @ext -arch x64 -o dist/Sard-Setup-0.1.0.exe
           if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
 
+      # The proof publik counts is that the built app prints the module's own
+      # line. Without a token in the tree that line says the token is missing,
+      # which is the truth until a listing exists; what must never happen is the
+      # app printing nothing, because that would mean the gate is not on the
+      # start-up path of the build people install.
       - name: Self-test the built app
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $env:PUBLIK_SELF_TEST = '1'
-          & dist/app/sard-shell.exe
+          $line = & dist/app/sard-shell.exe 2>&1 | Out-String
+          Write-Host $line.Trim()
+          if ($line -notmatch 'publik self-test:') { throw 'the built app printed no self-test line: the gate is not on its start-up path' }
 
       - uses: actions/upload-artifact@v4
         with:
