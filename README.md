@@ -138,6 +138,10 @@ it is a switch in Settings, off by default, with that cost written next to it.
 What is left is the machine: threads and the backend, which the app now reports
 so your own export can measure them.
 
+Urdu is the one language here the detector has nothing to work with: spoken
+Urdu shares its sound with Hindi and its script with Arabic, so it lands on one
+or the other. That is what the language control is for.
+
 **What it does not prove.** The audio is studio-recorded course material: one
 voice at a time, no background noise, no accents, no crosstalk, no one talking
 over anyone. A noisy interview is a harder test than any file here, and real
