@@ -13,7 +13,7 @@ import (
 // bench runs the whole path on one file and reports where the time went, in
 // seconds and as a multiple of the audio's length. It exists so a speed claim
 // can be made on the machine it matters on, which is the user's, not the
-// builder's: `sard-shell.exe --bench <file>` prints this table.
+// builder's: `midad-shell.exe --bench <file>` prints this table.
 type benchStage struct {
 	Stage   string  `json:"stage"`
 	Seconds float64 `json:"seconds"`
@@ -25,7 +25,7 @@ func runBench(path, lang, model string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "sard-bench-*")
+	tmp, err := os.MkdirTemp("", "midad-bench-*")
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,7 @@ func exeDir() string {
 }
 
 func dataDir() string {
-	if v := os.Getenv("SARD_DATA_DIR"); v != "" {
+	if v := os.Getenv("MIDAD_DATA_DIR"); v != "" {
 		return v
 	}
 	var base string
@@ -38,7 +38,7 @@ func dataDir() string {
 			base = filepath.Join(os.Getenv("HOME"), ".config")
 		}
 	}
-	return filepath.Join(base, "Sard")
+	return filepath.Join(base, "Midad")
 }
 
 func transcriptsDir() string { return filepath.Join(dataDir(), "transcripts") }

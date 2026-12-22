@@ -231,6 +231,6 @@ compression.
 
 - Arabic WER on real recordings rather than synthetic speech.
 - Speed on a normal multi-core Windows machine. Everything here is one vCPU.
-- Cohere on the languages Sard offers outside its 14 (Turkish and Urdu are not
+- Cohere on the languages Midad offers outside its 14 (Turkish and Urdu are not
   in its list), which is why it would be an Arabic engine rather than a
   replacement for whisper.

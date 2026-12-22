@@ -4,9 +4,9 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../packaging/sard.ico");
-        res.set("ProductName", "Sard");
-        res.set("FileDescription", "Sard, the offline transcriber");
+        res.set_icon("../packaging/midad.ico");
+        res.set("ProductName", "Midad");
+        res.set("FileDescription", "Midad, the offline transcriber");
         res.set("LegalCopyright", "MIT, Bilal Meskine");
         res.compile().expect("icon resource");
     }

@@ -65,7 +65,7 @@ jobs:
       - name: The README benchmark matches the measurements
         run: python scripts/render-bench.py --check
 
-      # Sard transcribes locally. Only three files may reach the network, and
+      # Midad transcribes locally. Only three files may reach the network, and
       # this fails if a fourth appears: reading the tree found the start-up
       # wallet request once, and the next one should not need a reader.
       - name: Nothing outside the known places can make a network call
@@ -73,7 +73,7 @@ jobs:
 
       - name: Core build
         working-directory: core
-        run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/sard-core.exe .
+        run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/midad-core.exe .
 
       - name: Shell build
         run: cargo build --release --manifest-path shell/Cargo.toml
@@ -82,7 +82,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Copy-Item shell/target/release/sard-shell.exe dist/app/
+          Copy-Item shell/target/release/midad-shell.exe dist/app/
           Copy-Item LICENSE, README.md dist/app/
 
       - name: Build whisper.cpp
@@ -154,9 +154,9 @@ jobs:
           $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
           $ext = @('-ext','WixToolset.UI.wixext','-ext','WixToolset.Util.wixext','-ext','WixToolset.Bal.wixext')
           $v = "${{ steps.v.outputs.version }}"
-          wix build packaging/sard.wxs @ext -arch x64 -d Version=$v -o "dist/sard-$v-x64.msi"
+          wix build packaging/midad.wxs @ext -arch x64 -d Version=$v -o "dist/midad-$v-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
-          wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Sard-Setup-$v.exe"
+          wix build packaging/bundle.wxs @ext -arch x64 -d Version=$v -o "dist/Midad-Setup-$v.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
 
       # The artefact must agree with the tag before anything is published: the
@@ -167,17 +167,17 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $v = "${{ steps.v.outputs.version }}"
-          $said = (& dist/app/sard-shell.exe --version).Trim()
+          $said = (& dist/app/midad-shell.exe --version).Trim()
           Write-Host "binary says: $said"
           # A branch build has no tag to agree with, so the file names must agree
           # with the binary that was just built. A tag build must agree with the
           # tag, which is the check that stops a wrong-named installer shipping.
           if ($v -eq '0.0.0') { $v = ($said -split ' ')[1] }
-          if ($said -ne "sard $v") { throw "the binary says '$said' but the build version is $v" }
-          foreach ($f in @("dist/Sard-Setup-$v.exe", "dist/sard-$v-x64.msi")) {
+          if ($said -ne "midad $v") { throw "the binary says '$said' but the build version is $v" }
+          foreach ($f in @("dist/Midad-Setup-$v.exe", "dist/midad-$v-x64.msi")) {
             if (-not (Test-Path $f)) { throw "expected $f, and it is not there" }
           }
-          $stray = Get-ChildItem dist -Filter 'Sard-Setup-*.exe' | Where-Object { $_.Name -ne "Sard-Setup-$v.exe" }
+          $stray = Get-ChildItem dist -Filter 'Midad-Setup-*.exe' | Where-Object { $_.Name -ne "Midad-Setup-$v.exe" }
           if ($stray) { throw "another version's installer is in dist: $($stray.Name)" }
 
       # The product claim, proved rather than traced: with the network actually
@@ -200,7 +200,7 @@ jobs:
           # Every word of the sentence, matched with case and punctuation ignored.
           $expect = @('marina','bought','three','lemons','and','a','copper','kettle','on','thursday','morning')
 
-          $rule = 'sard offline test'
+          $rule = 'midad offline test'
           Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
           New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Profile Any | Out-Null
           try {
@@ -218,7 +218,7 @@ jobs:
             if ($reachable) { throw "the network is still up, so this test would prove nothing: $detail" }
 
             Set-Content -Path "$PWD\offline-in.txt" -Value (ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $wav; lang = 'en'; model = 'base' } -Compress)
-            $proc = Start-Process -FilePath "$PWD\dist\app\sard-core.exe" -PassThru -RedirectStandardInput "$PWD\offline-in.txt" -RedirectStandardOutput "$PWD\offline-out.txt" -RedirectStandardError "$PWD\offline-err.txt" -NoNewWindow
+            $proc = Start-Process -FilePath "$PWD\dist\app\midad-core.exe" -PassThru -RedirectStandardInput "$PWD\offline-in.txt" -RedirectStandardOutput "$PWD\offline-out.txt" -RedirectStandardError "$PWD\offline-err.txt" -NoNewWindow
             $proc.WaitForExit(180000) | Out-Null
             if (-not $proc.HasExited) { $proc.Kill(); throw 'the offline transcription did not finish in three minutes' }
             $out = Get-Content "$PWD\offline-out.txt" -Raw
@@ -237,15 +237,15 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sard-windows
+          name: midad-windows
           path: |
-            dist/Sard-Setup-*.exe
-            dist/sard-*-x64.msi
+            dist/Midad-Setup-*.exe
+            dist/midad-*-x64.msi
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/Sard-Setup-*.exe
-            dist/sard-*-x64.msi
+            dist/Midad-Setup-*.exe
+            dist/midad-*-x64.msi

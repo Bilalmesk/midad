@@ -1,4 +1,4 @@
-// Sard's interface. It talks to the shell, which owns the window, the file
+// Midad's interface. It talks to the shell, which owns the window, the file
 // dialogs and the core process. Nothing here starts a server or opens a page.
 
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
@@ -52,7 +52,7 @@ function send(payload) {
 }
 
 // The shell calls this with core events and its own notices.
-window.__sard = function (data) {
+window.__midad = function (data) {
   if (typeof data === "string") {
     try { data = JSON.parse(data); } catch { return; }
   }
@@ -138,16 +138,16 @@ function rememberLanguage(path, lang) {
   if (!lang || lang === "auto") return;
   const ext = (path.split(".").pop() || "").toLowerCase();
   try {
-    const map = JSON.parse(localStorage.getItem("sard.langByExt") || "{}");
+    const map = JSON.parse(localStorage.getItem("midad.langByExt") || "{}");
     map[ext] = lang;
-    localStorage.setItem("sard.langByExt", JSON.stringify(map));
+    localStorage.setItem("midad.langByExt", JSON.stringify(map));
   } catch {}
 }
 
 function rememberedLanguage(path) {
   const ext = (path.split(".").pop() || "").toLowerCase();
   try {
-    const map = JSON.parse(localStorage.getItem("sard.langByExt") || "{}");
+    const map = JSON.parse(localStorage.getItem("midad.langByExt") || "{}");
     return map[ext] || "";
   } catch { return ""; }
 }
@@ -190,7 +190,7 @@ function onEnv(env) {
   if (!env.whisper) missing.push("whisper-cli");
   if (!env.ffmpeg) missing.push("ffmpeg");
   $("drop-hint").textContent = missing.length
-    ? `This build is missing ${missing.join(" and ")}, so it cannot transcribe. Reinstall Sard.`
+    ? `This build is missing ${missing.join(" and ")}, so it cannot transcribe. Reinstall Midad.`
     : "";
   renderModels(models);
 }
@@ -405,6 +405,15 @@ function toast(message, isError) {
 function applyUiLanguage() {
   document.documentElement.lang = state.ui;
   document.body.dir = state.ui === "ar" ? "rtl" : "ltr";
+  // The name is Arabic in the Arabic interface: مداد, ink, the thing a
+  // transcription turns sound into. The language decides, the same rule as
+  // everywhere else in this page.
+  const brand = document.querySelector(".brand .name");
+  if (brand) brand.textContent = state.ui === "ar" ? "مداد" : "Midad";
+  const about = $("about-version");
+  if (about) about.textContent = state.ui === "ar"
+    ? `مداد ${window.__midadVersion || ""} · MIT · من بلال مسكين`
+    : `Midad ${window.__midadVersion || ""} · MIT · made by Bilal Meskine`;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.dataset.i18n;
     if (I18N[state.ui][key]) el.textContent = I18N[state.ui][key];
@@ -414,7 +423,7 @@ function applyUiLanguage() {
 function wire() {
   applyUiLanguage();
   const about = $("about-version");
-  if (about && window.__sardVersion) about.textContent = `Sard ${window.__sardVersion} · MIT · made by Bilal Meskine`;
+
 
   $("btn-min").onclick = () => send({ cmd: "window", action: "minimise" });
   $("btn-max").onclick = () => send({ cmd: "window", action: "maximise" });
@@ -440,12 +449,12 @@ function wire() {
 
   $("sel-lang").onchange = (e) => {
     state.lang = e.target.value;
-    try { localStorage.setItem("sard.lang", state.lang); } catch {}
+    try { localStorage.setItem("midad.lang", state.lang); } catch {}
     showLangHint();
     syncModelForLanguage();
   };
   try {
-    const saved = localStorage.getItem("sard.lang");
+    const saved = localStorage.getItem("midad.lang");
     if (saved) { state.lang = saved; $("sel-lang").value = saved; }
   } catch {}
   showLangHint();
@@ -483,9 +492,9 @@ function wire() {
     if (!state.benchReport) return;
     const id = ++nextId;
     pending.set(id, { kind: "save-report" });
-    send({ id, cmd: "save-text", text: state.benchReport, model: "sard-speed.txt" });
+    send({ id, cmd: "save-text", text: state.benchReport, model: "midad-speed.txt" });
   };
-  $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/sard" });
+  $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/midad" });
 
   send({ id: ++nextId, cmd: "env" });
 }

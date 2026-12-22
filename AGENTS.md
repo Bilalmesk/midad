@@ -1,13 +1,13 @@
-# Notes for anyone (or anything) working on Sard
+# Notes for anyone (or anything) working on Midad
 
-Sard is a Windows desktop transcriber: a Go core, a Rust shell with WebView2, a
+Midad is a Windows desktop transcriber: a Go core, a Rust shell with WebView2, a
 vanilla HTML interface, and a WiX 4 installer. Transcription runs locally through
 whisper.cpp and ffmpeg; nothing is uploaded.
 
 Rules that are not negotiable:
 
 - No web app, no localhost, no browser window, no console window. The page is
-  served from inside the binary on the private `sard://` scheme.
+  served from inside the binary on the private `midad://` scheme.
 - No fake data in the interface, and no screenshot in the README that the app
   did not actually produce.
 - Commits are Bilal Meskine / Bilalmesk, with no AI or tool branding anywhere.

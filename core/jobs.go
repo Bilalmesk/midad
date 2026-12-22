@@ -244,7 +244,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		job.fail(err)
 		return
 	}
-	tmp, err := os.MkdirTemp("", "sard-*")
+	tmp, err := os.MkdirTemp("", "midad-*")
 	if err != nil {
 		job.fail(err)
 		return

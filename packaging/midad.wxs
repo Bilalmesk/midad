@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WiX v4 source for the Midad installer. CI builds it on a Windows runner
+     with the wix dotnet tool; see .github/workflows/build.yml. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Midad" Manufacturer="Bilal Meskine" Version="$(var.Version)"
+           UpgradeCode="6f3a2d84-51b7-4c0e-9a26-7d4f8e1b3c59" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  DowngradeErrorMessage="A newer version of Midad is already installed." />
+
+    <!-- A locked exe is what turns an upgrade into a half-finished one. -->
+    <util:CloseApplication Id="CloseMidadShell" Target="midad-shell.exe" CloseMessage="no" RebootPrompt="no" TerminateProcess="1" />
+    <util:CloseApplication Id="CloseMidadCore" Target="midad-core.exe" CloseMessage="no" RebootPrompt="no" TerminateProcess="1" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <ui:WixUI Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="packaging\license.rtf" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Midad" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Midad" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut">
+        <Shortcut Id="MidadDesktopShortcut" Name="Midad" Target="[INSTALLFOLDER]midad-shell.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="MidadIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Bilal\Midad" Name="desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Icon Id="MidadIcon" SourceFile="packaging\midad.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MidadIcon" />
+
+    <!-- Offer to start Midad when the wizard finishes. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Midad" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchMidad" FileRef="MidadShellExeFile" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchMidad"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <Feature Id="Main" Title="Midad" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="Tools" />
+      <ComponentGroupRef Id="Models" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="MidadShellExe">
+        <File Id="MidadShellExeFile" Source="dist\app\midad-shell.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="MidadCoreExe">
+        <File Id="MidadCoreExeFile" Source="dist\app\midad-core.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="MidadLicense">
+        <File Id="MidadLicenseFile" Source="dist\app\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component Id="MidadReadme">
+        <File Id="MidadReadmeFile" Source="dist\app\README.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ffmpeg and whisper-cli are what actually read the file and the speech;
+         the app has no other engine and calls no service to transcribe. -->
+    <ComponentGroup Id="Tools" Directory="INSTALLFOLDER">
+      <Component Id="MidadFFmpeg">
+        <File Id="MidadFFmpegFile" Source="dist\app\tools\ffmpeg.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="MidadFFprobe">
+        <File Id="MidadFFprobeFile" Source="dist\app\tools\ffprobe.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="MidadWhisper">
+        <File Id="MidadWhisperFile" Source="dist\app\tools\whisper-cli.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Models" Directory="INSTALLFOLDER">
+      <Component Id="MidadModelBase">
+        <File Id="MidadBaseModel" Source="dist\app\models\ggml-base.bin" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="AppMenuFolder">
+      <Shortcut Id="MidadShortcut" Name="Midad" Target="[INSTALLFOLDER]midad-shell.exe"
+                WorkingDirectory="INSTALLFOLDER" Icon="MidadIcon" />
+      <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Bilal\Midad" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

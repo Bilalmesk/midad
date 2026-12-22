@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail if anything outside the known places can make a network call.
 
-Sard has no account and calls no service. One file may reach the network, and it
+Midad has no account and calls no service. One file may reach the network, and it
 is the one that fetches a model when a person asks for it; transcription itself
 never does. Everything else is a mistake.
 
@@ -55,7 +55,7 @@ def main():
         print("network code in the tree:", file=sys.stderr)
         for b in bad:
             print("  " + b, file=sys.stderr)
-        print("\nSard does not talk to the network. If this one is deliberate, it is a decision", file=sys.stderr)
+        print("\nMidad does not talk to the network. If this one is deliberate, it is a decision", file=sys.stderr)
         print("for the person who owns the app, not a line to add to ALLOWED.", file=sys.stderr)
         return 1
     print("no network code outside the model downloader")

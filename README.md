@@ -1,6 +1,6 @@
-# Sard
+# Midad
 
-**Transcribe any video or audio file on your own computer.** Sard is a Windows
+**Transcribe any video or audio file on your own computer.** Midad is a Windows
 desktop app: drop in a recording, get a transcript with timestamps and subtitles
 as SRT or VTT. A transcription never touches the network: the speech never leaves
 the machine. The one request the app makes is fetching a model, and only when you
@@ -24,7 +24,7 @@ that rather than a whisper model that will not run.*
 ## What it does
 
 - **Any file, no conversion step.** MP4, MKV, MOV, WebM, AVI, MP3, M4A, WAV,
-  FLAC, OGG. Sard pulls the audio out with ffmpeg and hands it to whisper.cpp.
+  FLAC, OGG. Midad pulls the audio out with ffmpeg and hands it to whisper.cpp.
 - **Timestamps that hold up.** Word-level timings from Whisper become captions
   that break at the end of a sentence or a real pause, never in the middle of a
   word. Arabic lines keep their logical order and are marked for players that
@@ -157,8 +157,8 @@ real recording in a real room. Real recordings will be harder.
 
 ## Install
 
-Download `Sard-Setup-<version>.exe` from
-[Releases](https://github.com/Bilalmesk/sard/releases), run it, and press Next.
+Download `Midad-Setup-<version>.exe` from
+[Releases](https://github.com/Bilalmesk/midad/releases), run it, and press Next.
 The installer is unsigned, so Windows shows an unknown-publisher warning.
 
 ## Models
@@ -181,10 +181,10 @@ language.
 - Rust shell (`shell/`): a frameless window with WebView2, no browser and no
   localhost. The page is served from inside the binary on a private scheme.
 - Vanilla HTML, CSS and JS in `web/static`, no framework and no build step.
-- WiX 4 installer (`packaging/`): one obvious `Sard-Setup-<version>.exe`, with
+- WiX 4 installer (`packaging/`): one obvious `Midad-Setup-<version>.exe`, with
   the MSI beside it.
 
-Sard has no account and calls no service: whisper.cpp, the Arabic engine and
+Midad has no account and calls no service: whisper.cpp, the Arabic engine and
 ffmpeg run as local processes on local files. Models come from Hugging Face,
 public files with no account, and only when you press Download in Settings; the
 small model ships inside the installer so a fresh copy transcribes with nothing

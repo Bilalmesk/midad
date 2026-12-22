@@ -1,4 +1,4 @@
-// Sard's window: a frameless tao window holding a wry web view, with the Go
+// Midad's window: a frameless tao window holding a wry web view, with the Go
 // core as a hidden child process. The page is served from inside the binary on
 // a private scheme, so there is no port, no localhost server and no browser.
 
@@ -32,7 +32,7 @@ fn main() {
     // The version this build actually carries, asked of the binary rather than
     // of a file: CI compares it with the tag before a release goes out.
     if std::env::args().any(|a| a == "--version") {
-        println!("sard {VERSION}");
+        println!("midad {VERSION}");
         return;
     }
     // `--bench <file>` runs the whole path once and prints where the time went,
@@ -42,7 +42,7 @@ fn main() {
         if let Some(path) = args.get(i + 1) {
             std::process::exit(run_bench_cli(path));
         }
-        eprintln!("usage: sard-shell.exe --bench <file>");
+        eprintln!("usage: midad-shell.exe --bench <file>");
         std::process::exit(2);
     }
 
@@ -50,7 +50,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
-        .with_title("Sard")
+        .with_title("Midad")
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(1080.0, 730.0))
         .with_min_inner_size(LogicalSize::new(860.0, 560.0))
@@ -85,15 +85,15 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Dropped(paths)) => {
                 let payload = serde_json::json!({ "event": "dropped", "paths": paths });
-                let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({payload});"));
+                let _ = webview.evaluate_script(&format!("window.__midad && window.__midad({payload});"));
             }
             Event::UserEvent(UserEvent::Picked(path)) => {
                 let payload = serde_json::json!({ "event": "picked", "path": path });
-                let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({payload});"));
+                let _ = webview.evaluate_script(&format!("window.__midad && window.__midad({payload});"));
             }
             Event::UserEvent(UserEvent::Toast(message, is_error)) => {
                 let payload = serde_json::json!({ "event": "toast", "message": message, "error": is_error });
-                let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({payload});"));
+                let _ = webview.evaluate_script(&format!("window.__midad && window.__midad({payload});"));
             }
             _ => {}
         }
@@ -161,7 +161,7 @@ fn build_webview(
     let ipc_proxy = proxy.clone();
     let ipc_core = core.clone();
     WebViewBuilder::new()
-        .with_custom_protocol("sard".into(), move |_id, request| {
+        .with_custom_protocol("midad".into(), move |_id, request| {
             let path = request.uri().path().to_string();
             let (mime, body): (&str, &[u8]) = match path.as_str() {
                 "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML.as_bytes()),
@@ -174,8 +174,8 @@ fn build_webview(
                 .body(body.to_vec().into())
                 .expect("response")
         })
-        .with_initialization_script(&format!("window.__sardToken = '{token}'; window.__sardVersion = '{VERSION}';"))
-        .with_url(format!("sard://localhost/index.html?t={token}"))
+        .with_initialization_script(&format!("window.__midadToken = '{token}'; window.__midadVersion = '{VERSION}';"))
+        .with_url(format!("midad://localhost/index.html?t={token}"))
         .with_ipc_handler(move |request| {
             let body = request.body().to_string();
             let value: serde_json::Value = match serde_json::from_str(&body) {
@@ -211,7 +211,7 @@ fn build_webview(
                     // One address, fixed here: the page may ask for the
                     // project's own home and nothing else.
                     let url = value.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                    if url == "https://github.com/Bilalmesk/sard" {
+                    if url == "https://github.com/Bilalmesk/midad" {
                         let _ = open_external(url);
                     }
                 }
@@ -276,7 +276,7 @@ impl Core {
                         continue;
                     }
                     let _ = proxy.send_event(UserEvent::Script(format!(
-                        "window.__sard && window.__sard({line});"
+                        "window.__midad && window.__midad({line});"
                     )));
                 }
             });
@@ -305,9 +305,9 @@ impl Core {
 }
 
 fn core_path() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("sard-shell.exe"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("midad-shell.exe"));
     let dir = exe.parent().map(PathBuf::from).unwrap_or_default();
-    let name = if cfg!(windows) { "sard-core.exe" } else { "sard-core" };
+    let name = if cfg!(windows) { "midad-core.exe" } else { "midad-core" };
     let beside = dir.join(name);
     if beside.exists() {
         return beside;

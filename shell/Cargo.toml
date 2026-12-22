@@ -1,10 +1,10 @@
 [package]
-name = "sard-shell"
+name = "midad-shell"
 version = "0.1.0"
 edition = "2021"
 authors = ["Bilal <Bilalmesk@users.noreply.github.com>"]
 license = "MIT"
-description = "Native window host for Sard, the offline transcriber"
+description = "Native window host for Midad, the offline transcriber"
 
 [dependencies]
 tao = "0.30"

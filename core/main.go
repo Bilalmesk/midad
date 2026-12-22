@@ -150,7 +150,7 @@ func handle(req Request, jobs *jobQueue) {
 	case "detect":
 		// Detection only, along the same path a transcription takes: this is what
 		// the detection benchmark measures, so the number is the app's own.
-		tmp, err := os.MkdirTemp("", "sard-detect-*")
+		tmp, err := os.MkdirTemp("", "midad-detect-*")
 		if err != nil {
 			fail(err)
 			return
@@ -190,7 +190,7 @@ func handle(req Request, jobs *jobQueue) {
 		}
 		name := req.Model
 		if name == "" {
-			name = "sard-speed.txt"
+			name = "midad-speed.txt"
 		}
 		full := filepath.Join(dir, name)
 		if err := os.WriteFile(full, []byte(req.Text), 0o644); err != nil {

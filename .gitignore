@@ -1,6 +1,6 @@
 dist/
 shell/target/
-core/sard-core
-core/sard-core.exe
+core/midad-core
+core/midad-core.exe
 *.part
 .env
