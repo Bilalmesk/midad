@@ -1,0 +1,114 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: core/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Core tests
+        working-directory: core
+        run: go test ./...
+
+      - name: Core build
+        working-directory: core
+        run: go build -trimpath -ldflags "-s -w" -o ../dist/app/sard-core.exe .
+
+      - name: Shell build
+        run: cargo build --release --manifest-path shell/Cargo.toml
+
+      - name: Assemble the app folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist/app/tools, dist/app/models | Out-Null
+          Copy-Item shell/target/release/sard-shell.exe dist/app/
+          Copy-Item LICENSE, README.md dist/app/
+
+      - name: Build whisper.cpp
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp whisper
+          cmake -S whisper -B whisper/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF `
+                -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+          cmake --build whisper/build --config Release -j 4
+          $exe = Get-ChildItem -Path whisper/build -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if (-not $exe) { throw 'whisper-cli.exe was not built' }
+          Copy-Item $exe.FullName dist/app/tools/
+
+      - name: Fetch ffmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip'
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
+          $bin = Get-ChildItem -Path ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $probe = Get-ChildItem -Path ffmpeg -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          Copy-Item $bin.FullName dist/app/tools/
+          Copy-Item $probe.FullName dist/app/tools/
+
+      - name: Fetch the bundled model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin' -OutFile dist/app/models/ggml-base.bin
+
+      - name: Install WiX
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix
+          wix extension add WixToolset.UI.wixext
+          wix extension add WixToolset.Util.wixext
+          wix extension add WixToolset.Bal.wixext
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ext = @('-ext','WixToolset.UI.wixext','-ext','WixToolset.Util.wixext','-ext','WixToolset.Bal.wixext')
+          wix build packaging/sard.wxs @ext -arch x64 -o dist/sard-0.1.0-x64.msi
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
+          wix build packaging/bundle.wxs @ext -arch x64 -o dist/Sard-Setup-0.1.0.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
+
+      - name: Self-test the built app
+        shell: pwsh
+        run: |
+          $env:PUBLIK_SELF_TEST = '1'
+          & dist/app/sard-shell.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sard-windows
+          path: |
+            dist/Sard-Setup-0.1.0.exe
+            dist/sard-0.1.0-x64.msi
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Sard-Setup-0.1.0.exe
+            dist/sard-0.1.0-x64.msi

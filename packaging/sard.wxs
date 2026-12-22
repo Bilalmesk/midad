@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WiX v4 source for the Sard installer. CI builds it on a Windows runner
+     with the wix dotnet tool; see .github/workflows/build.yml. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Sard" Manufacturer="Bilal Meskine" Version="0.1.0"
+           UpgradeCode="6f3a2d84-51b7-4c0e-9a26-7d4f8e1b3c59" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  DowngradeErrorMessage="A newer version of Sard is already installed." />
+
+    <!-- A locked exe is what turns an upgrade into a half-finished one. -->
+    <util:CloseApplication Id="CloseSardShell" Target="sard-shell.exe" CloseMessage="no" RebootPrompt="no" TerminateProcess="1" />
+    <util:CloseApplication Id="CloseSardCore" Target="sard-core.exe" CloseMessage="no" RebootPrompt="no" TerminateProcess="1" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <ui:WixUI Id="WixUI_InstallDir" />
+    <WixVariable Id="WixUILicenseRtf" Value="packaging\license.rtf" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Sard" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Sard" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut">
+        <Shortcut Id="SardDesktopShortcut" Name="Sard" Target="[INSTALLFOLDER]sard-shell.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="SardIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Bilal\Sard" Name="desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Icon Id="SardIcon" SourceFile="packaging\sard.ico" />
+    <Property Id="ARPPRODUCTICON" Value="SardIcon" />
+
+    <!-- Offer to start Sard when the wizard finishes. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Sard" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchSard" FileRef="SardShellExeFile" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchSard"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <Feature Id="Main" Title="Sard" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="Tools" />
+      <ComponentGroupRef Id="Models" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="SardShellExe">
+        <File Id="SardShellExeFile" Source="dist\app\sard-shell.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SardCoreExe">
+        <File Id="SardCoreExeFile" Source="dist\app\sard-core.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SardDocs">
+        <File Id="SardLicense" Source="dist\app\LICENSE" />
+        <File Id="SardReadme" Source="dist\app\README.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- ffmpeg and whisper-cli are what actually read the file and the speech;
+         the app has no other engine and calls no service to transcribe. -->
+    <ComponentGroup Id="Tools" Directory="INSTALLFOLDER">
+      <Component Id="SardTools">
+        <File Id="SardFFmpeg" Source="dist\app\tools\ffmpeg.exe" />
+        <File Id="SardFFprobe" Source="dist\app\tools\ffprobe.exe" />
+        <File Id="SardWhisper" Source="dist\app\tools\whisper-cli.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Models" Directory="INSTALLFOLDER">
+      <Component Id="SardModelBase">
+        <File Id="SardBaseModel" Source="dist\app\models\ggml-base.bin" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="AppMenuFolder">
+      <Shortcut Id="SardShortcut" Name="Sard" Target="[INSTALLFOLDER]sard-shell.exe"
+                WorkingDirectory="INSTALLFOLDER" Icon="SardIcon" />
+      <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Bilal\Sard" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

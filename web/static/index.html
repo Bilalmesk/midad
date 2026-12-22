@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="titlebar" id="titlebar">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Sard</span></div>
+  <div class="titlebar-actions">
+    <button class="icon" id="btn-settings" title="Settings" aria-label="Settings">⚙</button>
+    <button class="icon" id="btn-min" title="Minimise" aria-label="Minimise">–</button>
+    <button class="icon" id="btn-max" title="Maximise" aria-label="Maximise">▢</button>
+    <button class="icon close" id="btn-close" title="Close" aria-label="Close">✕</button>
+  </div>
+</div>
+
+<div class="gate" id="gate" hidden>
+  <div class="gate-card">
+    <h1 id="gate-title">Sign in with publik</h1>
+    <p id="gate-body">This app uses your publik account. Click Sign in with publik and sign in here. No browser opens.</p>
+    <p class="gate-note" id="gate-note"></p>
+    <div class="gate-buttons" id="gate-buttons"></div>
+    <iframe id="gate-frame" class="gate-frame" hidden></iframe>
+  </div>
+</div>
+
+<main id="app" class="app">
+  <aside class="rail">
+    <button class="rail-btn active" data-view="new" id="rail-new">
+      <span class="rail-icon">＋</span><span data-i18n="newFile">New file</span>
+    </button>
+    <button class="rail-btn" data-view="library" id="rail-library">
+      <span class="rail-icon">☰</span><span data-i18n="library">Library</span>
+    </button>
+    <div class="rail-spacer"></div>
+    <div class="rail-foot" id="usage" hidden></div>
+  </aside>
+
+  <section class="pane">
+    <div class="view" id="view-new">
+      <div class="drop" id="drop">
+        <div class="drop-inner">
+          <div class="drop-icon" aria-hidden="true">🎙</div>
+          <h2 data-i18n="dropTitle">Drop a video or audio file</h2>
+          <p data-i18n="dropBody">MP4, MKV, MOV, MP3, M4A, WAV, FLAC, OGG. Nothing is uploaded: it is transcribed on this machine.</p>
+          <div class="drop-actions">
+            <button class="primary" id="btn-pick" data-i18n="chooseFile">Choose a file</button>
+            <button class="ghost" id="btn-record" data-i18n="record" hidden>Record</button>
+          </div>
+          <p class="hint" id="drop-hint"></p>
+        </div>
+      </div>
+
+      <div class="options" id="options">
+        <label class="field">
+          <span data-i18n="language">Language</span>
+          <select id="sel-lang">
+            <option value="auto" data-i18n="auto">Detect automatically</option>
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+            <option value="es">Español</option>
+            <option value="de">Deutsch</option>
+            <option value="tr">Türkçe</option>
+            <option value="ur">اردو</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="model">Model</span>
+          <select id="sel-model"></select>
+        </label>
+        <div class="field grow">
+          <span data-i18n="quality">Caption length</span>
+          <div class="segmented" id="seg-chars">
+            <button data-chars="32">Short</button>
+            <button data-chars="42" class="active">Normal</button>
+            <button data-chars="58">Long</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="view-job" hidden>
+      <div class="job-card">
+        <div class="job-head">
+          <h2 id="job-name">—</h2>
+          <span class="job-time" id="job-time"></span>
+        </div>
+        <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+        <div class="job-row">
+          <span id="job-stage">—</span>
+          <span id="job-percent">0%</span>
+        </div>
+        <p class="hint" id="job-detail"></p>
+        <div class="job-actions">
+          <button class="ghost" id="btn-cancel" data-i18n="cancel">Cancel</button>
+        </div>
+        <div class="job-actions" id="job-choice" hidden></div>
+      </div>
+      <div class="queue" id="queue" hidden>
+        <h3 data-i18n="queue">Waiting</h3>
+        <ul id="queue-list"></ul>
+      </div>
+    </div>
+
+    <div class="view transcript-view" id="view-transcript" hidden>
+      <div class="transcript-head">
+        <div>
+          <h2 id="tr-name">—</h2>
+          <p class="hint" id="tr-meta"></p>
+        </div>
+        <div class="transcript-actions">
+          <button class="ghost" id="btn-summary" data-i18n="summarise">Summarise</button>
+          <button class="ghost" id="btn-srt">SRT</button>
+          <button class="ghost" id="btn-vtt">VTT</button>
+          <button class="ghost" id="btn-txt">TXT</button>
+          <button class="ghost" id="btn-md">Markdown</button>
+        </div>
+      </div>
+      <div class="transcript-body">
+        <div class="lines" id="lines"></div>
+        <aside class="summary" id="summary" hidden>
+          <h3 data-i18n="summary">Summary</h3>
+          <div id="summary-text" dir="auto"></div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="view" id="view-library" hidden>
+      <div class="library-head"><h2 data-i18n="library">Library</h2></div>
+      <ul class="library" id="library-list"></ul>
+      <p class="hint" id="library-empty" data-i18n="libraryEmpty">Nothing here yet. Your transcripts stay on this machine.</p>
+    </div>
+  </section>
+</main>
+
+<div class="sheet" id="settings" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h2 data-i18n="settings">Settings</h2>
+      <button class="icon" id="btn-settings-close" aria-label="Close">✕</button>
+    </div>
+    <div class="sheet-body">
+      <section>
+        <h3 data-i18n="models">Models</h3>
+        <p class="hint" data-i18n="modelsHint">Transcription runs on this machine. A bigger model is slower and more accurate.</p>
+        <ul class="models" id="model-list"></ul>
+      </section>
+      <section>
+        <h3 data-i18n="subtitles">Subtitles</h3>
+        <label class="check"><input type="checkbox" id="chk-rtl" checked> <span data-i18n="rtlMarks">Mark right-to-left lines for players</span></label>
+      </section>
+      <section>
+        <h3 data-i18n="interface">Interface</h3>
+        <label class="field"><span data-i18n="uiLanguage">Language</span>
+          <select id="sel-ui">
+            <option value="en">English</option>
+            <option value="ar">العربية</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h3 data-i18n="ai">AI</h3>
+        <p class="hint" id="ai-state" data-i18n="aiHint">Summaries run on publik's AI. The transcript leaves the machine only when you press Summarise.</p>
+        <div class="row">
+          <button class="ghost" id="btn-plan" data-i18n="getPlan">Get a plan</button>
+          <button class="ghost" id="btn-ownkey" data-i18n="useOwnKey">Use my own key</button>
+        </div>
+        <p class="hint" id="usage-line"></p>
+      </section>
+      <section>
+        <h3 data-i18n="about">About</h3>
+        <p class="hint">Sard 0.1.0 · MIT · made by Bilal Meskine</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

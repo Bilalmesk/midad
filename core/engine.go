@@ -1,0 +1,403 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+type Media struct {
+	Path      string  `json:"path"`
+	Duration  float64 `json:"durationMs"`
+	HasVideo  bool    `json:"hasVideo"`
+	HasAudio  bool    `json:"hasAudio"`
+	Format    string  `json:"format"`
+	Container string  `json:"container"`
+}
+
+type Word struct {
+	From int     `json:"from"` // ms
+	To   int     `json:"to"`
+	Text string  `json:"text"`
+	P    float64 `json:"p,omitempty"`
+}
+
+type Segment struct {
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Text  string `json:"text"`
+	Words []Word `json:"words,omitempty"`
+}
+
+type Transcript struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	SourcePath string    `json:"sourcePath"`
+	Lang       string    `json:"lang"`
+	Model      string    `json:"model"`
+	DurationMs int       `json:"durationMs"`
+	CreatedAt  string    `json:"createdAt"`
+	ElapsedMs  int       `json:"elapsedMs"`
+	Text       string    `json:"text"`
+	Segments   []Segment `json:"segments"`
+	Summary    string    `json:"summary,omitempty"`
+	Engine     string    `json:"engine"`
+}
+
+func ffmpegPath() string { return toolPath("ffmpeg") }
+func ffprobePath() string {
+	if p := toolPath("ffprobe"); p != "" {
+		return p
+	}
+	// ffmpeg's folder usually holds ffprobe too.
+	if ff := ffmpegPath(); ff != "" {
+		p := filepath.Join(filepath.Dir(ff), "ffprobe")
+		if runtime.GOOS == "windows" {
+			p += ".exe"
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+func whisperPath() string { return toolPath("whisper-cli") }
+
+func envInfo() map[string]any {
+	models := []map[string]any{}
+	for _, name := range modelOrder {
+		p := modelPath(name)
+		models = append(models, map[string]any{
+			"name":       name,
+			"path":       p,
+			"downloaded": p != "",
+			"bundled":    p != "" && strings.HasPrefix(p, filepath.Join(exeDir(), "models")),
+			"sizeMb":     modelCatalog[name].SizeMb,
+			"langs":      modelCatalog[name].Langs,
+			"note":       modelCatalog[name].Note,
+		})
+	}
+	return map[string]any{
+		"ffmpeg":  ffmpegPath(),
+		"ffprobe": ffprobePath(),
+		"whisper": whisperPath(),
+		"threads": threads(),
+		"models":  models,
+		"dataDir": dataDir(),
+		"version": appVersion,
+	}
+}
+
+func threads() int {
+	n := runtime.NumCPU()
+	if n < 1 {
+		n = 1
+	}
+	if n > 8 {
+		n = 8
+	}
+	return n
+}
+
+// probe reads the container and the duration with ffprobe.
+func probe(path string) (Media, error) {
+	m := Media{Path: path}
+	pp := ffprobePath()
+	if pp == "" {
+		return m, errText("ffprobe is missing from this build")
+	}
+	cmd := exec.Command(pp, "-v", "error", "-print_format", "json",
+		"-show_format", "-show_streams", path)
+	raw, err := cmd.Output()
+	if err != nil {
+		return m, fmt.Errorf("cannot read %s: %w", filepath.Base(path), err)
+	}
+	var parsed struct {
+		Format struct {
+			Duration   string `json:"duration"`
+			FormatName string `json:"format_name"`
+		} `json:"format"`
+		Streams []struct {
+			CodecType string `json:"codec_type"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return m, fmt.Errorf("cannot read %s: %w", filepath.Base(path), err)
+	}
+	m.Format = parsed.Format.FormatName
+	m.Container = parsed.Format.FormatName
+	if d, err := strconv.ParseFloat(parsed.Format.Duration, 64); err == nil {
+		m.Duration = d * 1000
+	}
+	for _, s := range parsed.Streams {
+		switch s.CodecType {
+		case "video":
+			m.HasVideo = true
+		case "audio":
+			m.HasAudio = true
+		}
+	}
+	if !m.HasAudio {
+		return m, errText("this file has no audio track")
+	}
+	return m, nil
+}
+
+// extractAudio turns any input into the 16 kHz mono WAV whisper wants, and
+// reports the position in the file so the window can show real progress.
+func extractAudio(ctx context.Context, src, dst string, totalMs float64, onProgress func(percent int)) error {
+	ff := ffmpegPath()
+	if ff == "" {
+		return errText("ffmpeg is missing from this build")
+	}
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
+		"-i", src, "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000",
+		"-c:a", "pcm_s16le", "-progress", "pipe:1", "-loglevel", "error", dst)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	sc := bufio.NewScanner(stdout)
+	for sc.Scan() {
+		line := sc.Text()
+		if v, ok := strings.CutPrefix(line, "out_time_ms="); ok {
+			if us, err := strconv.ParseFloat(v, 64); err == nil && totalMs > 0 {
+				pct := int(us / 1000 / totalMs * 100)
+				if pct > 100 {
+					pct = 100
+				}
+				onProgress(pct)
+			}
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("ffmpeg could not read the audio: %s", firstLine(msg))
+	}
+	onProgress(100)
+	return nil
+}
+
+// runWhisper runs the bundled whisper-cli and turns its JSON into segments.
+func runWhisper(ctx context.Context, wav, model, lang, prefix string, onProgress func(percent int, detail string)) (Transcript, error) {
+	wp := whisperPath()
+	if wp == "" {
+		return Transcript{}, errText("whisper-cli is missing from this build")
+	}
+	if model == "" {
+		return Transcript{}, errText("no model is available: download one in Settings")
+	}
+	args := []string{
+		"-m", model,
+		"-f", wav,
+		"-t", strconv.Itoa(threads()),
+		"-oj", "-ojf",
+		"-of", prefix,
+		"--print-progress",
+	}
+	if lang != "" && lang != "auto" {
+		args = append(args, "-l", lang)
+	}
+	cmd := exec.CommandContext(ctx, wp, args...)
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return Transcript{}, err
+	}
+	var tail strings.Builder
+	if err := cmd.Start(); err != nil {
+		return Transcript{}, fmt.Errorf("whisper could not start: %w", err)
+	}
+	sc := bufio.NewScanner(stderr)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, "progress =") {
+			// whisper_print_progress_callback: progress =  42%
+			if i := strings.Index(line, "progress ="); i >= 0 {
+				rest := strings.TrimSpace(line[i+len("progress ="):])
+				rest = strings.TrimSuffix(rest, "%")
+				if p, err := strconv.Atoi(strings.TrimSpace(rest)); err == nil {
+					onProgress(p, "")
+				}
+			}
+		}
+		if strings.Contains(line, "whisper_print_timings: total time") {
+			tail.WriteString(line)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return Transcript{}, errText("cancelled")
+		}
+		return Transcript{}, fmt.Errorf("whisper failed: %w", err)
+	}
+	onProgress(100, "")
+	return readWhisperJSON(prefix + ".json")
+}
+
+// readWhisperJSON parses the full JSON: segments with their tokens, which is
+// where the word timings come from.
+func readWhisperJSON(path string) (Transcript, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Transcript{}, fmt.Errorf("whisper wrote no transcript: %w", err)
+	}
+	var parsed struct {
+		Result struct {
+			Language string `json:"language"`
+		} `json:"result"`
+		Transcription []struct {
+			Offsets struct {
+				From int `json:"from"`
+				To   int `json:"to"`
+			} `json:"offsets"`
+			Text   string `json:"text"`
+			Tokens []struct {
+				Text    string `json:"text"`
+				Offsets struct {
+					From int `json:"from"`
+					To   int `json:"to"`
+				} `json:"offsets"`
+				P float64 `json:"p"`
+			} `json:"tokens"`
+		} `json:"transcription"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return Transcript{}, fmt.Errorf("cannot read whisper's transcript: %w", err)
+	}
+	tr := Transcript{Lang: parsed.Result.Language, Engine: "whisper.cpp"}
+	var all strings.Builder
+	for _, s := range parsed.Transcription {
+		seg := Segment{From: s.Offsets.From, To: s.Offsets.To, Text: strings.TrimSpace(s.Text)}
+		if seg.Text == "" {
+			continue
+		}
+		seg.Words = wordsFromTokens(s.Tokens)
+		tr.Segments = append(tr.Segments, seg)
+		all.WriteString(seg.Text)
+		all.WriteString(" ")
+	}
+	tr.Text = strings.TrimSpace(all.String())
+	if len(tr.Segments) > 0 {
+		tr.DurationMs = tr.Segments[len(tr.Segments)-1].To
+	}
+	return tr, nil
+}
+
+// wordsFromTokens joins the sub-word tokens into words, keeping each word's
+// own start and end.
+func wordsFromTokens(tokens []struct {
+	Text    string `json:"text"`
+	Offsets struct {
+		From int `json:"from"`
+		To   int `json:"to"`
+	} `json:"offsets"`
+	P float64 `json:"p"`
+}) []Word {
+	var words []Word
+	for _, t := range tokens {
+		if strings.HasPrefix(t.Text, "[_") || strings.HasPrefix(t.Text, "<|") {
+			continue
+		}
+		piece := t.Text
+		lead := strings.HasPrefix(piece, " ")
+		piece = strings.TrimSpace(piece)
+		if piece == "" {
+			continue
+		}
+		if lead || len(words) == 0 {
+			words = append(words, Word{From: t.Offsets.From, To: t.Offsets.To, Text: piece, P: t.P})
+		} else {
+			w := &words[len(words)-1]
+			w.Text += piece
+			w.To = t.Offsets.To
+			if t.P < w.P || w.P == 0 {
+				w.P = t.P
+			}
+		}
+	}
+	return words
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// detectLanguage asks whisper what language it hears, and exits without
+// transcribing. It is cheap on purpose: the caller hands it the first thirty
+// seconds, so a two-hour file does not wait for a full pass to learn which
+// model it needs.
+func detectLanguage(ctx context.Context, wav string) (string, error) {
+	wp := whisperPath()
+	if wp == "" {
+		return "", errText("whisper-cli is missing from this build")
+	}
+	model := ""
+	for _, name := range []string{"tiny", "base", "small", "medium"} {
+		if p := modelPath(name); p != "" {
+			model = p
+			break
+		}
+	}
+	if model == "" {
+		return "", errText("no model is available: download one in Settings")
+	}
+	cmd := exec.CommandContext(ctx, wp, "-m", model, "-f", wav, "-t", strconv.Itoa(threads()), "-dl")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	lang := ""
+	sc := bufio.NewScanner(stderr)
+	for sc.Scan() {
+		line := sc.Text()
+		if i := strings.Index(line, "auto-detected language:"); i >= 0 {
+			rest := strings.TrimSpace(line[i+len("auto-detected language:"):])
+			if f := strings.Fields(rest); len(f) > 0 {
+				lang = strings.ToLower(strings.Trim(f[0], ".,"))
+			}
+		}
+	}
+	_ = cmd.Wait()
+	if lang == "" {
+		return "", errText("the language could not be detected")
+	}
+	return lang, nil
+}
+
+// firstSeconds cuts a short probe out of the file, so detection reads a few
+// megabytes instead of the whole recording.
+func firstSeconds(ctx context.Context, src, dst string, seconds int) error {
+	ff := ffmpegPath()
+	if ff == "" {
+		return errText("ffmpeg is missing from this build")
+	}
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
+		"-t", strconv.Itoa(seconds), "-i", src, "-vn", "-map", "0:a:0",
+		"-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-loglevel", "error", dst)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("the audio could not be read: %s", firstLine(strings.TrimSpace(string(out))))
+	}
+	return nil
+}

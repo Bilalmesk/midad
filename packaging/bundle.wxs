@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sard's bootstrapper: one exe that installs the MSI and draws its own
+     wizard. The MSI stays beside it on the release for anyone who wants it. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle Name="Sard" Version="0.1.0" Manufacturer="Bilal Meskine"
+          UpgradeCode="a7d1c5f2-3b8e-4c62-8f19-2e6b4d7a9c03"
+          IconSourceFile="packaging\sard.ico">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
+          LogoFile="packaging\sard-256.png"
+          LicenseUrl=""
+          ShowVersion="yes"
+          SuppressOptionsUI="yes"
+          LaunchTarget="[LocalAppDataFolder]Sard\sard-shell.exe"
+          LaunchWorkingFolder="[LocalAppDataFolder]Sard" />
+    </BootstrapperApplication>
+
+    <Chain>
+      <MsiPackage Id="SardMsi" SourceFile="dist\sard-0.1.0-x64.msi" Vital="yes" Compressed="yes" />
+    </Chain>
+  </Bundle>
+</Wix>
