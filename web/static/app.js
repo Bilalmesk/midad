@@ -16,6 +16,7 @@ const I18N = {
     aiHint: "Summaries run on publik's AI. The transcript leaves the machine only when you press Summarise.",
     getPlan: "Get a plan", useOwnKey: "Use my own key", about: "About",
     libraryEmpty: "Nothing here yet. Your transcripts stay on this machine.",
+    source: "Source code",
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
     save: "Saving", download: "Downloading", probe: "Reading the file", summaryStage: "Writing the summary",
   },
@@ -31,6 +32,7 @@ const I18N = {
     aiHint: "الملخصات تعمل على ذكاء publik. النص لا يغادر الجهاز إلا عند الضغط على تلخيص.",
     getPlan: "احصل على خطة", useOwnKey: "استخدم مفتاحي", about: "حول",
     libraryEmpty: "لا يوجد شيء بعد. نصوصك تبقى على هذا الجهاز.",
+    source: "الشيفرة المصدرية",
     extract: "استخراج الصوت", load: "تحميل النموذج", transcribe: "جارٍ التفريغ",
     save: "الحفظ", download: "التحميل", probe: "قراءة الملف", summaryStage: "كتابة الملخص",
   },
@@ -469,6 +471,7 @@ function wire() {
   $("settings").onclick = (e) => { if (e.target === $("settings")) $("settings").hidden = true; };
   $("chk-rtl").onchange = (e) => { state.rtl = e.target.checked; };
   $("sel-ui").onchange = (e) => { state.ui = e.target.value; applyUiLanguage(); };
+  $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/sard" });
   $("btn-plan").onclick = () => send({ cmd: "offer-plan" });
   $("btn-ownkey").onclick = () => send({ cmd: "own-key" });
 

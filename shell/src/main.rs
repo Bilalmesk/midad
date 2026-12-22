@@ -211,6 +211,14 @@ fn build_webview(
                         false,
                     ));
                 }
+                "open-url" => {
+                    // One address, fixed here: the page may ask for the
+                    // project's own home and nothing else.
+                    let url = value.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    if url == "https://github.com/Bilalmesk/sard" {
+                        let _ = open_external(url);
+                    }
+                }
                 "window" => {
                     if value.get("action").and_then(|v| v.as_str()) == Some("close") {
                         std::process::exit(0);
