@@ -126,15 +126,22 @@ fn main() {
                 let payload = serde_json::json!({ "event": "gate-done" });
                 let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({payload});"));
                 core.lock().unwrap().start();
-                let key = current_key();
-                if let Ok((_, Some(w), _)) = publik::read_wallet(&key) {
-                    let usage = serde_json::json!({
-                        "event": "usage",
-                        "remainingPercent": w["remaining_percent"],
-                        "prepaidPercent": w["prepaid_remaining_percent"],
-                        "handle": w["account"]["handle"],
-                    });
-                    let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({usage});"));
+                // Only ask publik for a wallet when the gate is on. With the gate
+                // off there is no account to ask about, and a request to
+                // publikhq.com at start-up is a network call the app has no
+                // business making: transcription is local and must stay that
+                // way, including with the network unplugged.
+                if PUBLIK_GATE {
+                    let key = current_key();
+                    if let Ok((_, Some(w), _)) = publik::read_wallet(&key) {
+                        let usage = serde_json::json!({
+                            "event": "usage",
+                            "remainingPercent": w["remaining_percent"],
+                            "prepaidPercent": w["prepaid_remaining_percent"],
+                            "handle": w["account"]["handle"],
+                        });
+                        let _ = webview.evaluate_script(&format!("window.__sard && window.__sard({usage});"));
+                    }
                 }
             }
             _ => {}
