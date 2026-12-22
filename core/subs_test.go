@@ -300,23 +300,27 @@ func TestRouteNeverSendsUncertainAudioToALanguageEngine(t *testing.T) {
 	cases := []struct {
 		lang string
 		prob float64
-		want string // engine
+		eng  string
+		pin  string
 		note bool
 	}{
-		{"ar", 0.97, "cohere", false},  // real Arabic
-		{"ar", 0.68, "whisper", true},  // Hebrew read as Arabic
-		{"fa", 0.64, "whisper", true},  // Persian read as Arabic
-		{"fa", 0.91, "whisper", false}, // Persian, believed, but no Persian engine
-		{"he", 0.68, "whisper", true},
-		{"sw", 0.35, "whisper", true},
-		{"en", 0.98, "whisper", false},
-		{"ar", 0.899, "whisper", true},
-		{"ar", 0.90, "cohere", false},
+		{"ar", 0.97, "cohere", "ar", false},   // real Arabic
+		{"ar", 0.68, "whisper", "auto", true}, // Hebrew read as Arabic: never pinned
+		{"ar", 0.899, "whisper", "auto", true},
+		{"ar", 0.90, "cohere", "ar", false},
+		{"fa", 0.64, "whisper", "fa", true},  // Persian: pinned, with a note
+		{"fa", 0.91, "whisper", "fa", false}, // believed, but no Persian engine
+		{"he", 0.68, "whisper", "he", true},
+		{"sw", 0.35, "whisper", "auto", true}, // below pinning: let whisper decide
+		{"en", 0.98, "whisper", "en", false},
 	}
 	for _, c := range cases {
 		r := decideRoute(c.lang, c.prob)
-		if r.Engine != c.want {
-			t.Fatalf("%s at %.3f chose %s, want %s", c.lang, c.prob, r.Engine, c.want)
+		if r.Engine != c.eng {
+			t.Fatalf("%s at %.3f chose %s, want %s", c.lang, c.prob, r.Engine, c.eng)
+		}
+		if r.Lang != c.pin {
+			t.Fatalf("%s at %.3f pinned %q, want %q", c.lang, c.prob, r.Lang, c.pin)
 		}
 		if (r.Note != "") != c.note {
 			t.Fatalf("%s at %.3f: note %q, want note=%v", c.lang, c.prob, r.Note, c.note)

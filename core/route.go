@@ -11,13 +11,19 @@ package main
 // The thresholds are tuning. The rule is not: a new language-specific engine
 // inherits it, and so does a new language, without anyone inventing a number.
 const (
-	// pinThreshold is the confidence at which a language guess is believed at
-	// all. Below it the app says it is unsure and lets whisper decide per
-	// window.
-	pinThreshold = 0.75
-	// engineThreshold is the confidence at which audio may go to an engine that
-	// only knows one language. Arabic is what Persian (0.64) and Hebrew (0.68)
-	// are mistaken for, and real Arabic scores 0.97, so the bar is high.
+	// pinThreshold is the confidence at which whisper is told the language
+	// rather than left to guess. It is low on purpose: whisper on auto can
+	// return Latin transliteration for a right-to-left language, and a wrong
+	// script is worse than a wrong word, because a reader cannot even tell
+	// whether the words are right. Measured: Persian at 0.64 came back as
+	// "Yik Dorisotirai" on auto and as Persian script when told.
+	pinThreshold = 0.50
+	// confidentThreshold is where the app stops calling the guess unsure in the
+	// note. Pinning and believing are different decisions.
+	confidentThreshold = 0.75
+	// engineThreshold is where audio may go to an engine that knows only one
+	// language. Much higher than pinning, because that engine cannot fall back
+	// and Arabic is what Persian (0.64) and Hebrew (0.68) are mistaken for.
 	engineThreshold = 0.90
 )
 
@@ -33,16 +39,18 @@ type route struct {
 // decideRoute is pure: same input, same answer, no context, no files, no model.
 // That is what makes it testable without the corpus.
 func decideRoute(lang string, prob float64) route {
-	believed := prob >= pinThreshold
 	specific := lang == "ar" // the only language with its own engine today
+	// An Arabic guess below the engine bar is never trusted at all: Arabic is
+	// the magnet, so whisper is left to decide rather than told to hear Arabic
+	// in Hebrew or Persian.
 	switch {
-	case believed && (!specific || prob >= engineThreshold):
+	case specific && prob >= engineThreshold:
 		return route{
 			Lang:     lang,
-			Engine:   engineFor(lang),
+			Engine:   "cohere",
 			Progress: "detected " + lang + " (" + pct(prob) + ")",
 		}
-	case specific && believed:
+	case specific:
 		return route{
 			Lang:     "auto",
 			Engine:   "whisper",
@@ -50,6 +58,16 @@ func decideRoute(lang string, prob float64) route {
 			Progress: "sounds Arabic but only " + pct(prob) + " sure; using whisper",
 			Note:     "This sounded Arabic with only " + pct(prob) + " confidence, so whisper transcribed it instead of the Arabic engine. If the text looks wrong, set the language by hand.",
 		}
+	case prob >= pinThreshold:
+		// Not Arabic, and the guess is worth telling whisper. The note is the
+		// whole compensation for pinning, so it names the language and the
+		// confidence a person can judge.
+		r := route{Lang: lang, Engine: "whisper", Progress: "heard as " + lang + " (" + pct(prob) + ")"}
+		if prob < confidentThreshold {
+			r.Unsure = true
+			r.Note = "Heard as " + lang + " with " + pct(prob) + " confidence, so it was transcribed as " + lang + ". If the text looks wrong, set the language by hand."
+		}
+		return r
 	default:
 		return route{
 			Lang:     "auto",

@@ -34,6 +34,14 @@ language, inherits it: `decideRoute` is pure and `TestRouteNeverSendsUncertainAu
 plus the property test next to it run in milliseconds, with no audio and no
 model, which is why the failure they cover cannot come back unnoticed.
 
+Pinning and routing are two decisions with different costs, and the thresholds
+look different for that reason. **Pinning** (0.50) tells whisper what language
+to hear; the cost of being wrong is wrong words, and the note in the transcript
+names the language and the confidence. **Routing** (0.90) sends audio to an
+engine that knows only that language and cannot fall back; the cost of being
+wrong is fluent text in the wrong language, which reads as success. An Arabic
+guess below the routing bar is never pinned either, because Arabic is the magnet.
+
 The measured reason, from the 50LANGUAGES course: whisper detects real Arabic at
 0.97, but Persian at 0.64 and Hebrew at 0.68 **as Arabic**, and Urdu as English.
 A single 0.5 threshold shipped fluent Arabic words for Persian audio.

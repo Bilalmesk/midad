@@ -50,6 +50,15 @@ rate: the published lesson texts were not available to score against. Course
 speech is clear and slow, one voice at a time; accents, noise and people talking
 over each other are not covered by it.
 
+**Not every language works equally well, and the app says so in the transcript.**
+Persian on the bundled `base` model comes out in correct Persian script but with
+poor accuracy: the model transliterates names it does not know ("Copyright,
+Goethe Verlag" arrives as phonetically spelled Persian). With the language left
+to auto-detect it is worse, coming back as Latin letters, which is why the app
+pins the best guess for whisper rather than letting it choose. The routing is
+right and the model is the limitation; a bigger model or a better one per
+language is a separate piece of work.
+
 Whisper `base` mangles the 25 s clip (الأشتماع for الاجتماع, أنتها for انتهى,
 فريقى for فريق, الشكاء for الشكاوى, إشاشة for شاشة). Cohere makes no word errors
 at all, and it is faster than `base`: 30 s against 77 s on that clip.
