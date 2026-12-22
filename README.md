@@ -83,6 +83,16 @@ cargo build --release --manifest-path shell/Cargo.toml
 The Windows build, which assembles ffmpeg, whisper.cpp and the model and then
 builds the installer, is `.github/workflows/build.yml`.
 
+## Build notes
+
+The installer is built with WiX 4.0.5, the same major and the same version as
+the installer in `Bilalmesk/uno`. WiX 7 requires accepting an Open Source
+Maintenance Fee EULA before it will build, which is a money obligation and not
+something a CI workflow should accept. WiX 5 was considered and rejected: the
+per-user bundle defect [wixtoolset#7675](https://github.com/wixtoolset/issues/issues/7675)
+is still open and targeted at v8, so the same upgrade workaround applies
+whichever of 4 or 5 is used, and one major across his apps is worth more.
+
 ## Licence
 
 MIT. Made by Bilal Meskine.
