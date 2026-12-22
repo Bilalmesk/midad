@@ -125,16 +125,54 @@ func probeSeconds(durationMs float64) int {
 	return seconds
 }
 
-// detectRoute is the whole language decision, run as a ladder so the expensive
-// detector only runs where the cheap one was not good enough:
+// vote is one window's opinion of the language.
+type vote struct {
+	Lang string
+	Prob float64
+}
+
+// tallyVotes picks the winner of several windows and says whether they all
+// agreed. Pure, so the rule is tested without a model.
+func tallyVotes(votes []vote) (winner string, meanConf float64, unanimous bool) {
+	sum := map[string]float64{}
+	count := map[string]int{}
+	for _, v := range votes {
+		if v.Lang == "" {
+			continue
+		}
+		sum[v.Lang] += v.Prob
+		count[v.Lang]++
+	}
+	best, bestN := "", 0
+	for lang, n := range count {
+		if n > bestN || (n == bestN && lang < best) {
+			best, bestN = lang, n
+		}
+	}
+	if best == "" {
+		return "", 0, false
+	}
+	return best, sum[best] / float64(count[best]), bestN == len(votes)
+}
+
+// detectRoute is the whole language decision:
 //
-//	tiny on the first thirty seconds   - right for the easy majority, and fast
-//	base on the same audio             - only when tiny was unsure
-//	base on a longer listen            - only when base was unsure too
+//	tiny on the first thirty seconds  - right for the easy majority, and cheap
+//	tiny over three twenty second windows, voted
+//	base on the thirty seconds        - only when the vote was not unanimous
 //
-// It also reports how long it spent deciding and how many listens it took,
-// because on a slow machine that is real time the user waits through, and a
-// short file should not hide it.
+// The vote exists because one window is not always representative: measured on
+// the course corpus, Hebrew lesson 050 was called English twice by the ladder
+// and Hebrew by two of three windows. The base step exists because the vote is
+// not always right either: Dutch lesson 001 split 2:1 for English on thin
+// confidences where base called Dutch at 0.944.
+//
+// The gate is unanimity, not a threshold, and it also requires the winner's mean
+// confidence to clear the pinning bar: a unanimous low-confidence vote must not
+// pin a language the app should be unsure about.
+//
+// It reports how long it spent deciding and how many listens it took, because on
+// a slow machine that is real time the user waits through.
 func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (route, int, float64, error) {
 	started := time.Now()
 	elapsed := func() float64 { return time.Since(started).Seconds() }
@@ -147,64 +185,46 @@ func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (rout
 	if err != nil {
 		return route{}, 0, elapsed(), err
 	}
-	r := decideRoute(lang, prob)
-	if !r.Unsure {
-		return r, 1, elapsed(), nil
-	}
-
-	// Tiny was unsure. Base is the detector that can tell Hebrew from Arabic, so
-	// it gets the same thirty seconds before anything longer is cut.
-	if lang, prob, err = detectLanguage(ctx, probe, "base"); err == nil {
-		if r = decideRoute(lang, prob); !r.Unsure {
-			return r, 1, elapsed(), nil
-		}
-	}
-
-	// Still unsure: listen longer, with the model that can tell them apart. The
-	// window is the smaller of sixty seconds and the file's own length, so it
-	// never asks for audio that is not there.
-	longer := filepath.Join(tmp, "probe-long.wav")
-	if err := firstSeconds(ctx, src, longer, probeSeconds(durationMs)); err != nil {
-		return r, 1, elapsed(), nil
-	}
-	lang2, prob2, err := detectLanguage(ctx, longer, "base")
-	if err != nil {
-		return r, 1, elapsed(), nil
-	}
-	if r2, ok := secondListen(lang, prob, lang2, prob2); ok {
-		r = r2
-	}
-	return r, 2, elapsed(), nil
-}
-
-// secondListen decides whether a longer, second listen replaces the first
-// answer. Pure, so the rule is tested without audio and without a model.
-//
-// It exists because thirty seconds is not always enough: measured on the
-// bundled base model, Hebrew read as Arabic at 0.68 from the first 30 s and as
-// Hebrew at 0.65 from 60 s, and Persian went from "Arabic" to a language worth
-// pinning. Both changes are for the better, and neither was visible at 30 s.
-func secondListen(lang string, prob float64, lang2 string, prob2 float64) (route, bool) {
 	first := decideRoute(lang, prob)
-	second := decideRoute(lang2, prob2)
-	// Two listens that decide the same thing gain nothing.
-	if second.Lang == first.Lang && second.Engine == first.Engine && second.Unsure == first.Unsure {
-		return route{}, false
+	if !first.Unsure {
+		return first, 1, elapsed(), nil
 	}
-	if lang2 == lang {
-		// Same language, different confidence: believe the surer listen.
-		if prob2 > prob {
-			return second, true
+
+	listens := 1
+	var votes []vote
+	for _, startSec := range []int{0, 20, 40} {
+		if durationMs > 0 && float64(startSec)*1000 >= durationMs {
+			break
 		}
-		return route{}, false
+		w := filepath.Join(tmp, "probe-w"+itoa(startSec)+".wav")
+		if err := window(ctx, src, w, startSec, 20); err != nil {
+			break
+		}
+		l, p, err := detectLanguage(ctx, w, "tiny")
+		if err != nil {
+			break
+		}
+		votes = append(votes, vote{l, p})
+		listens++
 	}
-	// A different language. Arabic is the magnet, so a second listen that
-	// disagrees with an Arabic first answer wins; otherwise the second answer
-	// has to be no less sure than the first to be taken.
-	if lang == "ar" || !second.Unsure || prob2 > prob {
-		return second, true
+	winner, meanConf, unanimous := tallyVotes(votes)
+	if winner == "" {
+		return first, listens, elapsed(), nil
 	}
-	return route{}, false
+	if unanimous && meanConf >= pinThreshold {
+		return decideRoute(winner, meanConf), listens, elapsed(), nil
+	}
+	// The windows disagreed, or agreed weakly. Base is the better detector, so
+	// it gets the thirty seconds and the last word when it is confident.
+	if lb, pb, err := detectLanguage(ctx, probe, "base"); err == nil {
+		listens++
+		if rb := decideRoute(lb, pb); !rb.Unsure {
+			return rb, listens, elapsed(), nil
+		}
+	}
+	// Nobody is sure. The vote still names the best guess, and the transcript
+	// says the guess was not believed.
+	return decideRoute(winner, meanConf), listens, elapsed(), nil
 }
 
 // engineFor names the engine a language runs on. Every language without its own

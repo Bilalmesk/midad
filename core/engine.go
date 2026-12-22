@@ -460,6 +460,22 @@ func detectLanguage(ctx context.Context, wav, name string) (string, float64, err
 
 // firstSeconds cuts a short probe out of the file, so detection reads a few
 // megabytes instead of the whole recording.
+// window cuts a slice that starts partway in, for the window vote.
+func window(ctx context.Context, src, dst string, startSec, seconds int) error {
+	ff := ffmpegPath()
+	if ff == "" {
+		return errText("ffmpeg is missing from this build")
+	}
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
+		"-ss", strconv.Itoa(startSec), "-t", strconv.Itoa(seconds), "-i", src,
+		"-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+		"-loglevel", "error", dst)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("the audio could not be read: %s", firstLine(strings.TrimSpace(string(out))))
+	}
+	return nil
+}
+
 func firstSeconds(ctx context.Context, src, dst string, seconds int) error {
 	ff := ffmpegPath()
 	if ff == "" {

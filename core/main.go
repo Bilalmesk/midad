@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -153,6 +154,30 @@ func handle(req Request, jobs *jobQueue) {
 			return
 		}
 		reply(map[string]any{"job": job.ID, "queued": jobs.positionOf(job.ID)})
+
+	case "detect":
+		// Detection only, along the same path a transcription takes: this is what
+		// the detection benchmark measures, so the number is the app's own.
+		tmp, err := os.MkdirTemp("", "sard-detect-*")
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer os.RemoveAll(tmp)
+		media, err := probe(req.Path)
+		if err != nil {
+			fail(err)
+			return
+		}
+		r, listens, seconds, err := detectRoute(context.Background(), req.Path, tmp, media.Duration)
+		if err != nil {
+			fail(err)
+			return
+		}
+		reply(map[string]any{
+			"lang": r.Lang, "engine": r.Engine, "unsure": r.Unsure,
+			"note": r.Note, "listens": listens, "seconds": round2(seconds),
+		})
 
 	case "bench":
 		r, err := runBench(req.Path, req.Lang, req.Model)

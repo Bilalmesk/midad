@@ -347,92 +347,54 @@ func TestNoLowConfidenceEverSelectsCohere(t *testing.T) {
 	}
 }
 
-// A second, longer listen is only worth taking when it changes the decision.
-// These are the measured pairs, plus the cases where it must be ignored.
-func TestSecondListen(t *testing.T) {
+// The vote over windows, tested without a model: the three measured cases that
+// decided the rule, plus the boundary that a unanimous but weak vote is not
+// believed.
+func TestTallyVotes(t *testing.T) {
 	cases := []struct {
-		name           string
-		lang           string
-		prob           float64
-		lang2          string
-		prob2          float64
-		wantTaken      bool
-		wantLang       string
-		wantEngine     string
-		wantNoteHasSub string
+		name      string
+		votes     []vote
+		winner    string
+		meanConf  float64
+		unanimous bool
 	}{
-		// Measured: Hebrew read as Arabic at 0.68 from 30 s, Hebrew at 0.65
-		// from 60 s. The second listen must win even though it is less sure,
-		// because Arabic is the magnet and the first answer pinned nothing.
-		{"hebrew rescued from arabic", "ar", 0.68, "he", 0.65, true, "he", "whisper", "Hebrew, detected at 65% confidence"},
-		// Measured: Persian 0.31 then 0.64, same language, surer listen.
-		{"persian becomes pinnable", "fa", 0.31, "fa", 0.64, true, "fa", "whisper", "Persian, detected at 64% confidence"},
-		// A less sure second listen that names a new language does not win.
-		{"less sure second ignored", "sw", 0.35, "en", 0.20, false, "auto", "whisper", ""},
-		// Two listens that agree change nothing.
-		{"agreement changes nothing", "en", 0.35, "en", 0.35, false, "auto", "whisper", ""},
-		// Same language, less sure: keep the first.
-		{"surer first kept", "he", 0.65, "he", 0.60, false, "he", "whisper", ""},
-		// A different language that is surer than the first wins.
-		{"surer second wins", "sw", 0.35, "de", 0.95, true, "de", "whisper", ""},
+		{"all agree", []vote{{"fa", 0.90}, {"fa", 0.88}, {"fa", 0.91}}, "fa", 0.8967, true},
+		{"persian split", []vote{{"en", 0.80}, {"fa", 0.57}, {"fa", 0.83}}, "fa", 0.70, false},
+		{"hebrew split", []vote{{"ar", 0.60}, {"he", 0.81}, {"he", 0.84}}, "he", 0.825, false},
+		{"dutch split", []vote{{"en", 0.50}, {"en", 0.39}, {"nl", 0.74}}, "en", 0.445, false},
+		{"empty", nil, "", 0, false},
 	}
 	for _, c := range cases {
-		r, ok := secondListen(c.lang, c.prob, c.lang2, c.prob2)
-		if ok != c.wantTaken {
-			t.Fatalf("%s: taken=%v want %v", c.name, ok, c.wantTaken)
+		w, m, u := tallyVotes(c.votes)
+		if w != c.winner || u != c.unanimous {
+			t.Fatalf("%s: got %q %v, want %q %v", c.name, w, u, c.winner, c.unanimous)
 		}
-		if !ok {
-			continue
-		}
-		if r.Lang != c.wantLang || r.Engine != c.wantEngine {
-			t.Fatalf("%s: got %s/%s want %s/%s", c.name, r.Lang, r.Engine, c.wantLang, c.wantEngine)
-		}
-		if c.wantNoteHasSub != "" && !strings.Contains(r.Note, c.wantNoteHasSub) {
-			t.Fatalf("%s: note %q missing %q", c.name, r.Note, c.wantNoteHasSub)
+		if c.winner != "" && (m < c.meanConf-0.001 || m > c.meanConf+0.001) {
+			t.Fatalf("%s: mean %.3f, want %.3f", c.name, m, c.meanConf)
 		}
 	}
 }
 
-// A short Arabic clip, unsure on the first listen, ends up pinned to Arabic and
-// in Arabic script. This is the decision test for the worst outcome the product
-// had: a ten second voice note coming back in Latin letters.
-func TestShortArabicClipIsPinnedToArabic(t *testing.T) {
-	// The first listen is unsure: whisper called it Arabic at 0.68.
-	first := decideRoute("ar", 0.68)
-	if first.Lang != "ar" || first.Engine != "whisper" {
-		t.Fatalf("short Arabic pinned %q on %q, want ar on whisper", first.Lang, first.Engine)
+// The three files the ladder got wrong, run through the rule with the measured
+// confidences. Two are fixed by the vote, the third by the base step.
+func TestVoteRuleFixesTheMeasuredFailures(t *testing.T) {
+	fa, _, faU := tallyVotes([]vote{{"en", 0.80}, {"fa", 0.57}, {"fa", 0.83}})
+	if faU {
+		t.Fatal("persian vote must not be unanimous")
 	}
-	if !strings.Contains(first.Note, "Arabic") {
-		t.Fatalf("note does not name the language: %q", first.Note)
+	if r := decideRoute(fa, 0.70); r.Lang != "fa" || !r.Unsure {
+		t.Fatalf("persian: %+v, want fa and unsure", r)
 	}
-	// A second listen on the same short audio says the same thing, so the route
-	// stands rather than falling back to auto.
-	if r2, ok := secondListen("ar", 0.68, "ar", 0.68); ok {
-		t.Fatalf("a second listen that agrees changed the route to %+v", r2)
+	he, heConf, _ := tallyVotes([]vote{{"ar", 0.60}, {"he", 0.81}, {"he", 0.84}})
+	if r := decideRoute(he, heConf); r.Lang != "he" || r.Unsure {
+		t.Fatalf("hebrew: %+v, want pinned Hebrew", r)
 	}
-	// Arabic script is what that pin produces, and the guard accepts it.
-	arabic := "مرحبا بكم في هذا التسجيل القصير"
-	if note := scriptMismatch(first.Lang, arabic); note != "" {
-		t.Fatalf("Arabic script rejected for a pinned Arabic route: %s", note)
+	nl, _, _ := tallyVotes([]vote{{"en", 0.50}, {"en", 0.39}, {"nl", 0.74}})
+	if nl != "en" {
+		t.Fatalf("dutch vote: %q, want en so that base decides", nl)
 	}
-	// The failure this replaced: the same clip on auto came back like this.
-	latin := "Copyright? Good to fallak. Stand back."
-	if first.Lang == "auto" && scriptMismatch("ar", latin) == "" {
-		t.Fatal("a Latin transcription of an Arabic pin must not pass the guard")
-	}
-}
-
-// With two listens, the two languages that used to be read as Arabic resolve
-// away from it, which is what makes pinning Arabic below the engine bar safe.
-func TestSecondListenRescuesPersianAndHebrewFromArabic(t *testing.T) {
-	for _, c := range []struct {
-		lang2 string
-		prob2 float64
-	}{{"he", 0.65}, {"fa", 0.64}} {
-		r, ok := secondListen("ar", 0.68, c.lang2, c.prob2)
-		if !ok || r.Lang != c.lang2 || r.Engine != "whisper" {
-			t.Fatalf("second listen %s at %.2f: taken=%v route=%+v", c.lang2, c.prob2, ok, r)
-		}
+	if r := decideRoute("nl", 0.944); r.Lang != "nl" || r.Unsure {
+		t.Fatalf("dutch base: %+v, want pinned Dutch", r)
 	}
 }
 
@@ -475,6 +437,30 @@ func TestLadderEscalatesOnlyWhenUnsure(t *testing.T) {
 		if got := decideRoute(c.lang, c.prob).Unsure; got != c.escalate {
 			t.Fatalf("%s at %.2f: escalate=%v want %v", c.lang, c.prob, got, c.escalate)
 		}
+	}
+}
+
+// A short Arabic clip, unsure on the first listen, ends up pinned to Arabic and
+// in Arabic script. This is the decision test for the worst outcome the product
+// had: a ten second voice note coming back in Latin letters.
+func TestShortArabicClipIsPinnedToArabic(t *testing.T) {
+	// A ten second file has one window, so the vote is that window.
+	w, conf, unanimous := tallyVotes([]vote{{"ar", 0.68}})
+	if !unanimous {
+		t.Fatal("one window is unanimous with itself")
+	}
+	// Unanimous but under the pinning bar, so base gets its say; base unsure
+	// leaves the vote's winner, which is still Arabic.
+	r := decideRoute(w, conf)
+	if r.Lang != "ar" || r.Engine != "whisper" {
+		t.Fatalf("short Arabic pinned %q on %q, want ar on whisper", r.Lang, r.Engine)
+	}
+	if !strings.Contains(r.Note, "Arabic") {
+		t.Fatalf("note does not name the language: %q", r.Note)
+	}
+	arabic := "مرحبا بكم في هذا التسجيل القصير"
+	if note := scriptMismatch(r.Lang, arabic); note != "" {
+		t.Fatalf("Arabic script rejected for a pinned Arabic route: %s", note)
 	}
 }
 
