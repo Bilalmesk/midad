@@ -55,7 +55,7 @@ jobs:
 
       - name: Core build
         working-directory: core
-        run: go build -trimpath -ldflags "-s -w" -o ../dist/app/sard-core.exe .
+        run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/sard-core.exe .
 
       - name: Shell build
         run: cargo build --release --manifest-path shell/Cargo.toml
@@ -156,7 +156,11 @@ jobs:
           $v = "${{ steps.v.outputs.version }}"
           $said = (& dist/app/sard-shell.exe --version).Trim()
           Write-Host "binary says: $said"
-          if ($said -ne "sard $v") { throw "the binary says '$said' but the tag is $v" }
+          # A branch build has no tag to agree with, so the file names must agree
+          # with the binary that was just built. A tag build must agree with the
+          # tag, which is the check that stops a wrong-named installer shipping.
+          if ($v -eq '0.0.0') { $v = ($said -split ' ')[1] }
+          if ($said -ne "sard $v") { throw "the binary says '$said' but the build version is $v" }
           foreach ($f in @("dist/Sard-Setup-$v.exe", "dist/sard-$v-x64.msi")) {
             if (-not (Test-Path $f)) { throw "expected $f, and it is not there" }
           }

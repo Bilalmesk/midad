@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-const appVersion = "0.1.0"
+// appVersion is the version this build carries. It is a var, not a const, so a
+// release build stamps it from the tag (-X main.appVersion) and the core cannot
+// disagree with the installer it was shipped in.
+var appVersion = "0.1.0"
 
 type Job struct {
 	ID      string
