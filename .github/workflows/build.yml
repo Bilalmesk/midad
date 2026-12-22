@@ -76,10 +76,21 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Invoke-WebRequest -Uri 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin' -OutFile dist/app/models/ggml-base.bin
 
+      # WiX 7 refuses to build until someone accepts its Open Source
+      # Maintenance Fee EULA, which is a money obligation and not ours to
+      # accept in a workflow. WiX 5 builds the same sources with no fee.
       - name: Install WiX
         shell: pwsh
         run: |
-          dotnet tool install --global wix
+          $ErrorActionPreference = 'Stop'
+          $installed = $false
+          foreach ($v in @('5.0.2','5.0.1','5.0.0','4.0.6')) {
+            dotnet tool install --global wix --version $v
+            if ($LASTEXITCODE -eq 0) { Write-Host "wix $v installed"; $installed = $true; break }
+          }
+          if (-not $installed) { throw 'no WiX version without the maintenance fee installed' }
+          $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
+          wix --version
           wix extension add WixToolset.UI.wixext
           wix extension add WixToolset.Util.wixext
           wix extension add WixToolset.Bal.wixext
@@ -88,6 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
           $ext = @('-ext','WixToolset.UI.wixext','-ext','WixToolset.Util.wixext','-ext','WixToolset.Bal.wixext')
           wix build packaging/sard.wxs @ext -arch x64 -o dist/sard-0.1.0-x64.msi
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
