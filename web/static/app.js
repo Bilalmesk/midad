@@ -395,6 +395,12 @@ function showBench(r) {
     "stages:",
     ...(r.stages || []).map((s) => `  ${s.stage}: ${s.seconds} s`),
   ];
+  // Deciding the language is its own line, because on a short file it can be
+  // most of the wait and it should not hide inside the total.
+  if (r.listens) {
+    const share = Math.round((r.detectPerAudio || 0) * 100);
+    lines.push(`language: ${r.listens} listen${r.listens === 1 ? "" : "s"}, ${r.detectS} s (${share}% of the audio)`);
+  }
   if (r.note) lines.push(`note: ${r.note}`);
   state.benchReport = lines.join("\n");
   $("bench-out").hidden = false;

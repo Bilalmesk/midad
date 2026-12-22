@@ -388,3 +388,24 @@ func TestSecondListen(t *testing.T) {
 		}
 	}
 }
+
+// The second listen is skipped when there is nothing more to hear: a file no
+// longer than the first probe plus a few seconds.
+func TestSecondListenNeedsMoreAudio(t *testing.T) {
+	// No model and no audio here: this only asserts the boundary is deliberate
+	// and reachable, which is what the comment in detectRoute claims.
+	for _, c := range []struct {
+		ms   float64
+		want bool
+	}{
+		{10000, false},
+		{34000, false},
+		{35000, true},
+		{70000, true},
+	} {
+		got := secondListenWorthwhile(c.ms)
+		if got != c.want {
+			t.Fatalf("%.0f ms: worthwhile=%v want %v", c.ms, got, c.want)
+		}
+	}
+}

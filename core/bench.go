@@ -38,6 +38,20 @@ func runBench(path, lang, model string) (map[string]any, error) {
 	}
 	extractSeconds := time.Since(extractStart).Seconds()
 
+	// Detection is part of what a file costs, and on a slow machine it is the
+	// part a user notices on a short file. It is measured as its own stage
+	// against the audio's length, never folded into the engine's time.
+	detectSeconds := 0.0
+	listens := 0
+	if lang == "" || lang == "auto" {
+		if r, n, secs, derr := detectRoute(context.Background(), path, tmp, media.Duration); derr == nil {
+			lang, listens, detectSeconds = r.Lang, n, secs
+			if r.Lang == "auto" {
+				lang = "auto"
+			}
+		}
+	}
+
 	engine := engineFor(lang)
 	engineStart := time.Now()
 	var tr Transcript
@@ -57,17 +71,27 @@ func runBench(path, lang, model string) (map[string]any, error) {
 		audio = 1
 	}
 	return map[string]any{
-		"file":      filepath.Base(path),
-		"audioS":    round2(audio),
-		"engine":    tr.Engine,
-		"model":     tr.Model,
-		"threads":   threads(),
-		"totalS":    round2(total),
-		"realTime":  round2(total / audio),
-		"stages":    []benchStage{{"probe", 0}, {"extract", round2(extractSeconds)}, {"engine", round2(engineSeconds)}},
-		"words":     countWords(tr),
-		"firstLine": firstLine(tr.Text),
-		"note":      tr.Note,
+		"file":     filepath.Base(path),
+		"audioS":   round2(audio),
+		"engine":   tr.Engine,
+		"model":    tr.Model,
+		"threads":  threads(),
+		"totalS":   round2(total),
+		"realTime": round2(total / audio),
+		"stages": []benchStage{
+			{"probe", 0},
+			{"extract", round2(extractSeconds)},
+			{"detect", round2(detectSeconds)},
+			{"engine", round2(engineSeconds)},
+		},
+		// Deciding the language, said plainly: seconds spent, listens taken,
+		// and that time as a share of the audio.
+		"detectS":        round2(detectSeconds),
+		"listens":        listens,
+		"detectPerAudio": round2(detectSeconds / audio),
+		"words":          countWords(tr),
+		"firstLine":      firstLine(tr.Text),
+		"note":           tr.Note,
 		// A speed number without these is not comparable to anything, including
 		// a later version of itself.
 		"app":   appVersion,

@@ -1,5 +1,11 @@
 package main
 
+import (
+	"context"
+	"path/filepath"
+	"time"
+)
+
 // Which engine runs, and whether the app believes its own language guess.
 //
 // The invariant, and the reason this is a function rather than two `if`s in the
@@ -77,6 +83,64 @@ func decideRoute(lang string, prob float64) route {
 			Note:     "The language was not clear: the closest guess was " + lang + " at " + pct(prob) + " confidence. Check the text, and set the language if it looks wrong.",
 		}
 	}
+}
+
+// secondListenWorthwhile says whether a file is long enough that a second,
+// longer listen has new audio in it. Pure, so the boundary is tested without a
+// model.
+func secondListenWorthwhile(durationMs float64) bool {
+	if durationMs <= 0 {
+		return true // length unknown: let the listens run
+	}
+	return durationMs >= 35000
+}
+
+// detectRoute is the whole language decision: a thirty second listen, and a
+// longer second one when the first guess is unsure. It also reports how long it
+// spent deciding, because on a slow machine that is real time the user waits
+// through, and a short file should not hide it.
+func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (route, int, float64, error) {
+	started := time.Now()
+	elapsed := func() float64 { return time.Since(started).Seconds() }
+
+	probe := filepath.Join(tmp, "probe.wav")
+	if err := firstSeconds(ctx, src, probe, 30); err != nil {
+		return route{}, 0, elapsed(), err
+	}
+	lang, prob, err := detectLanguage(ctx, probe)
+	if err != nil {
+		return route{}, 0, elapsed(), err
+	}
+	r := decideRoute(lang, prob)
+	if !r.Unsure {
+		return r, 1, elapsed(), nil
+	}
+
+	// A second listen has to have something new to hear. Measured on a ten
+	// second clip, a second listen of the same ten seconds cost another 26 s
+	// and returned the same answer, so a file only a little longer than the
+	// first probe is not listened to twice.
+	if !secondListenWorthwhile(durationMs) {
+		return r, 1, elapsed(), nil
+	}
+	// Bound it by the file's own length too: sixty seconds is right on a course
+	// lesson and silly on a thirty-five second note.
+	seconds := 60
+	if durationMs > 0 && durationMs < 60000 {
+		seconds = int(durationMs/1000) + 1
+	}
+	longer := filepath.Join(tmp, "probe-long.wav")
+	if err := firstSeconds(ctx, src, longer, seconds); err != nil {
+		return r, 1, elapsed(), nil
+	}
+	lang2, prob2, err := detectLanguage(ctx, longer)
+	if err != nil {
+		return r, 1, elapsed(), nil
+	}
+	if r2, ok := secondListen(lang, prob, lang2, prob2); ok {
+		r = r2
+	}
+	return r, 2, elapsed(), nil
 }
 
 // secondListen decides whether a longer, second listen replaces the first

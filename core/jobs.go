@@ -22,7 +22,11 @@ type Job struct {
 	stage   string
 	err     string
 	cancel  context.CancelFunc
-	mu      sync.Mutex
+	// How the language was decided, kept so a slow guess is visible rather
+	// than buried in the total.
+	listens   int
+	detectSec float64
+	mu        sync.Mutex
 }
 
 func (j *Job) set(stage string, percent int, detail string) {
@@ -36,6 +40,14 @@ func (j *Job) set(stage string, percent int, detail string) {
 	j.stage, j.percent, j.detail = stage, percent, detail
 	j.mu.Unlock()
 	emit(Response{Event: "progress", Job: j.ID, Stage: stage, Percent: percent, Detail: detail})
+}
+
+// detected records how long the language decision took, and how many listens
+// it needed.
+func (j *Job) detected(listens int, seconds float64) {
+	j.mu.Lock()
+	j.listens, j.detectSec = listens, seconds
+	j.mu.Unlock()
 }
 
 func (j *Job) finish(result any) {
@@ -261,35 +273,14 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	// whole file, so a two-hour recording does not wait to learn that it needs a
 	// different engine.
 	if req.Lang == "" || req.Lang == "auto" {
-		probe := filepath.Join(tmp, "probe.wav")
-		if err := firstSeconds(ctx, req.Path, probe, 30); err == nil {
-			if lang, prob, err := detectLanguage(ctx, probe); err == nil {
-				// The rule lives in route.go: high confidence to a
-				// language-specific engine, and the output's script is checked
-				// against the language claimed.
-				r := decideRoute(lang, prob)
-				if r.Unsure {
-					// Thirty seconds is not always enough to tell the truth:
-					// measured, Hebrew came back as Arabic at 0.68 from 30 s
-					// and as Hebrew at 0.65 from 60 s, and Persian went from
-					// "Arabic" to "English" - both changes for the better. A
-					// second, longer listen only costs on the unsure path.
-					longer := filepath.Join(tmp, "probe60.wav")
-					if err := firstSeconds(ctx, req.Path, longer, 60); err == nil {
-						if lang2, prob2, err := detectLanguage(ctx, longer); err == nil {
-							// The rule for which listen wins lives in route.go
-							// with the other routing rules, where it is tested.
-							if r2, ok := secondListen(lang, prob, lang2, prob2); ok {
-								r = r2
-								job.set("detect", 19, "second listen: "+r2.Progress)
-							}
-						}
-					}
-				}
-				job.set("detect", 19, r.Progress)
-				req.Lang = r.Lang
-				detectedNote = r.Note
-			}
+		// The rule lives in route.go: high confidence to a language-specific
+		// engine, and the output's script is checked against the language
+		// claimed.
+		if r, listens, seconds, err := detectRoute(ctx, req.Path, tmp, media.Duration); err == nil {
+			job.set("detect", 19, r.Progress)
+			req.Lang = r.Lang
+			detectedNote = r.Note
+			job.detected(listens, seconds)
 		}
 	}
 
