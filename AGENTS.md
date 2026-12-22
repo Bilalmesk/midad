@@ -19,7 +19,7 @@ Rules that are not negotiable:
 - Models: publik-fast, publik-balanced, publik-smart or a vendor/model name from GET /models; never a bare model name
 - Sign in with publik: the publik module's gate runs at start-up, before the first screen; it also sends usage telemetry
 - Key: per-install `pk_` from POST /installs, stored at the publik credential path; env PUBLIK_API_KEY / PUBLIK_API_BASE_URL override
-- App token: publik-app-token.txt (public by design, committed) or PUBLIK_APP_TOKEN
+- App token: shell/publik-app-token.txt, next to Cargo.toml (public by design, committed) or PUBLIK_APP_TOKEN
 - 402: show error.message + error.top_up_url only
 - Show use: GET /wallet used_percent or prepaid_remaining_percent, never money
 - Never print or log a key

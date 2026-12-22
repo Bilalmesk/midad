@@ -63,7 +63,7 @@ fn main() {
     const PUBLIK_GATE: bool = false;
     if PUBLIK_GATE {
         let proxy = proxy.clone();
-        let ui = PageUi::new(proxy.clone(), Arc::new(Mutex::new(gate_rx)));
+        let mut ui = PageUi::new(proxy.clone(), Arc::new(Mutex::new(gate_rx)));
         std::thread::spawn(move || {
             let (_key, _wallet, _choice) = publik::ensure_signed_in(&mut ui);
             let _ = proxy.send_event(UserEvent::SignedIn);
