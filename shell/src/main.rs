@@ -75,11 +75,11 @@ fn main() {
 
     let webview = build_webview(&window, token.clone(), proxy.clone(), core.clone(), gate_tx.clone());
 
-    // One switch for the store gate. Sard is not listed on publik yet, so the
-    // gate is off: the app opens straight into itself and no telemetry leaves
-    // the machine. The module stays in the tree, inert, and flipping this to
-    // true is the whole of the work on the day the listing exists.
-    const PUBLIK_GATE: bool = false;
+    // One switch for the store gate, and it lives in the publik module so that
+    // module can refuse every request on its own. Sard is not listed on publik
+    // yet, so it is off: the app opens straight into itself, makes no request,
+    // and no telemetry leaves the machine. The module stays in the tree, inert.
+    const PUBLIK_GATE: bool = publik::GATE_ON;
     if PUBLIK_GATE {
         let proxy = proxy.clone();
         let mut ui = PageUi::new(proxy.clone(), Arc::new(Mutex::new(gate_rx)));

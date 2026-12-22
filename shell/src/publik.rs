@@ -14,6 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The one switch for the store gate. While it is false this module makes no
+/// request at all: Sard is a local app, and a call that exists for a feature
+/// nobody can reach is a promise the app did not mean to make. Flipping this to
+/// true is the whole of the work on the day the listing exists.
+pub const GATE_ON: bool = false;
+
 pub const APP_SLUG: &str = "sard";
 pub const APP_VERSION: &str = "0.1.0";
 /// false: the app calls no model. It still signs in and counts users; it stores no choice.
@@ -84,7 +90,17 @@ pub fn resolve_provider(user_key: Option<(String, String)>) -> Provider {
 }
 
 /// One curl call; `stdin` carries the body or a config with the key. Err: publik is not reachable.
+/// gate_allows is the one place that decides whether this module may touch the
+/// network at all. The self-test is the exception: it is run on purpose by a
+/// build, by someone who asked for it, not by the app on start-up.
+fn gate_allows() -> bool {
+    GATE_ON || std::env::var_os("PUBLIK_SELF_TEST").is_some()
+}
+
 fn curl(args: &[&str], stdin: &str) -> Result<(u16, Value), String> {
+    // Every request in this module goes through here, so the refusal lives here
+    // too: a new caller cannot forget it.
+    if !gate_allows() { return Err("the publik gate is off".into()); }
     let mut child = Command::new("curl").args(["-sS", "-w", "\n%{http_code}"]).args(args)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("curl: {e}"))?;
     child.stdin.take().unwrap().write_all(stdin.as_bytes()).map_err(|e| e.to_string())?;
@@ -125,6 +141,7 @@ pub fn provision() -> Result<Value, String> {
 
 /// GET /api/v1/wallet: (status, wallet or None, message). Err: publik is not reachable.
 pub fn read_wallet(key: &str) -> Result<(u16, Option<Value>, Option<String>), String> {
+    if !gate_allows() { return Err("the publik gate is off".into()); }
     let url = format!("{}/api/v1/wallet", origin());
     let (code, mut b) = curl(&["-m", "15", "-K", "-", &url], &key_config(key))?;
     if code != 200 || !b["claim_state"].is_string() { return Ok((code, None, b["error"]["message"].as_str().map(String::from))); }
@@ -180,6 +197,7 @@ fn ask(ui: &mut dyn GateUi, screen: &Screen, key: &str, until: Option<fn(&Value)
 
 /// The gate (see the top of the file). Returns (key, wallet, choice) once the person is signed in; choice is None when USES_AI is false.
 pub fn ensure_signed_in(ui: &mut dyn GateUi) -> (String, Value, Option<String>) {
+    if !gate_allows() { return (String::new(), json!({}), None); }
     if std::env::var_os("PUBLIK_SELF_TEST").is_some() { println!("{}", self_test()); std::process::exit(0); }
     let (mut sign_note, mut sign_poll): (Option<&'static str>, bool) = (None, true);
     loop {
@@ -308,6 +326,7 @@ fn send_event(event: &str) {
 }
 /// Called by ensure_signed_in(). app_opened now, active_session every 30 minutes, on a background thread; never fails the app, never blocks.
 pub fn start_telemetry() {
+    if !gate_allows() { return; }
     if TELEMETRY_STARTED.swap(true, Ordering::SeqCst) { return; }
     let s: u64 = std::env::var("PUBLIK_TELEMETRY_INTERVAL_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(0); // tests only
     let interval = Duration::from_secs(if (1..=86_400).contains(&s) { s } else { 1_800 });

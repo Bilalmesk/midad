@@ -70,6 +70,12 @@ jobs:
       - name: The README benchmark matches the measurements
         run: python scripts/render-bench.py --check
 
+      # Sard transcribes locally. Only three files may reach the network, and
+      # this fails if a fourth appears: reading the tree found the start-up
+      # wallet request once, and the next one should not need a reader.
+      - name: Nothing outside the known places can make a network call
+        run: python scripts/check-network.py
+
       - name: Core build
         working-directory: core
         run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/sard-core.exe .
