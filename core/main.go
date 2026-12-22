@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -20,6 +21,7 @@ type Request struct {
 	TranscriptID string   `json:"transcriptId,omitempty"`
 	JobID        string   `json:"jobId,omitempty"`
 	MaxChars     int      `json:"maxChars,omitempty"`
+	Text         string   `json:"text,omitempty"`
 	RTLMarks     *bool    `json:"rtlMarks,omitempty"`
 }
 
@@ -159,6 +161,26 @@ func handle(req Request, jobs *jobQueue) {
 			return
 		}
 		reply(r)
+
+	case "save-text":
+		dir := req.OutDir
+		if dir == "" {
+			dir = dataDir()
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			fail(err)
+			return
+		}
+		name := req.Model
+		if name == "" {
+			name = "sard-speed.txt"
+		}
+		full := filepath.Join(dir, name)
+		if err := os.WriteFile(full, []byte(req.Text), 0o644); err != nil {
+			fail(err)
+			return
+		}
+		reply(map[string]any{"path": full})
 
 	case "models":
 		reply(modelStatus())

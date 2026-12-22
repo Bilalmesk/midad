@@ -205,3 +205,7 @@ body[dir="rtl"] .summary { padding: 0 18px 24px 4px; }
 ::-webkit-scrollbar-thumb { background: #232833; border-radius: 99px; border: 3px solid var(--bg); }
 
 .hint.warn { color: var(--accent); margin-top: 6px; }
+
+.bench { background: var(--bg-input); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; font-size: 12px; line-height: 1.5; overflow-x: auto; margin: 10px 0 0; }
+.bench[hidden] { display: none; }

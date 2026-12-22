@@ -16,7 +16,9 @@ const I18N = {
     aiHint: "Summaries run on publik's AI. The transcript leaves the machine only when you press Summarise.",
     getPlan: "Get a plan", useOwnKey: "Use my own key", about: "About",
     libraryEmpty: "Nothing here yet. Your transcripts stay on this machine.",
-    source: "Source code",
+    source: "Source code", speed: "Speed",
+    speedHint: "Transcribe one file and see how fast this computer is. The report can be saved and sent.",
+    measure: "Measure this PC", saveReport: "Save report",
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
     save: "Saving", download: "Downloading", probe: "Reading the file", summaryStage: "Writing the summary",
   },
@@ -32,7 +34,9 @@ const I18N = {
     aiHint: "الملخصات تعمل على ذكاء publik. النص لا يغادر الجهاز إلا عند الضغط على تلخيص.",
     getPlan: "احصل على خطة", useOwnKey: "استخدم مفتاحي", about: "حول",
     libraryEmpty: "لا يوجد شيء بعد. نصوصك تبقى على هذا الجهاز.",
-    source: "الشيفرة المصدرية",
+    source: "الشيفرة المصدرية", speed: "السرعة",
+    speedHint: "فرّغ ملفاً واحداً لترى سرعة هذا الجهاز. يمكن حفظ التقرير وإرساله.",
+    measure: "قياس هذا الجهاز", saveReport: "حفظ التقرير",
     extract: "استخراج الصوت", load: "تحميل النموذج", transcribe: "جارٍ التفريغ",
     save: "الحفظ", download: "التحميل", probe: "قراءة الملف", summaryStage: "كتابة الملخص",
   },
@@ -59,7 +63,11 @@ window.__sard = function (data) {
   switch (data.event) {
     case "ready": onEnv(data.result); break;
     case "env": onEnv(data.result); break;
-    case "picked": if (data.path) startTranscribe(data.path); break;
+    case "picked":
+      if (!data.path) break;
+      if (state.pickMode === "bench") { state.pickMode = null; runBench(data.path); }
+      else startTranscribe(data.path);
+      break;
     case "dropped": if (data.paths && data.paths.length) startTranscribe(data.paths[0]); break;
     case "progress": onProgress(data); break;
     case "result": onResult(data); break;
@@ -210,6 +218,10 @@ function onResult(ev) {
     if (r.files && r.files.length) toast(`Saved ${r.files.map((f) => f.split(/[\\/]/).pop()).join(", ")}`);
   } else if (r.transcripts) {
     renderLibrary(r.transcripts);
+  } else if (r.realTime !== undefined) {
+    showBench(r);
+  } else if (r.path && entry.kind === "save-report") {
+    toast(`Saved ${r.path}`);
   } else if (r.models) {
     onEnv({ ...(state.env || {}), models: r.models });
     if (entry.kind === "model-then-transcribe" && state.pendingPath) {
@@ -363,6 +375,33 @@ function showNeedsModel(info) {
   box.append(yes, no);
 }
 
+// The speed report: what this machine did on one real file, written so it can be
+// pasted into a message without a terminal.
+function runBench(path) {
+  const id = ++nextId;
+  pending.set(id, { kind: "bench" });
+  send({ id, cmd: "bench", path, lang: state.lang, model: state.model });
+  $("bench-out").hidden = false;
+  $("bench-out").textContent = "Measuring…";
+}
+
+function showBench(r) {
+  const lines = [
+    `file: ${r.file}`,
+    `audio: ${r.audioS} s`,
+    `total: ${r.totalS} s  (${r.realTime}x real time)`,
+    `engine: ${r.engine}   threads: ${r.threads}`,
+    `words: ${r.words}`,
+    "stages:",
+    ...(r.stages || []).map((s) => `  ${s.stage}: ${s.seconds} s`),
+  ];
+  if (r.note) lines.push(`note: ${r.note}`);
+  state.benchReport = lines.join("\n");
+  $("bench-out").hidden = false;
+  $("bench-out").textContent = state.benchReport;
+  $("btn-bench-save").hidden = false;
+}
+
 function showView(name) {
   for (const v of ["new", "job", "transcript", "library"]) {
     $(`view-${v}`).hidden = v !== name;
@@ -485,6 +524,17 @@ function wire() {
   $("settings").onclick = (e) => { if (e.target === $("settings")) $("settings").hidden = true; };
   $("chk-rtl").onchange = (e) => { state.rtl = e.target.checked; };
   $("sel-ui").onchange = (e) => { state.ui = e.target.value; applyUiLanguage(); };
+  $("btn-bench").onclick = () => {
+    if (state.lastPath) { runBench(state.lastPath); return; }
+    state.pickMode = "bench";
+    send({ cmd: "pick-file" });
+  };
+  $("btn-bench-save").onclick = () => {
+    if (!state.benchReport) return;
+    const id = ++nextId;
+    pending.set(id, { kind: "save-report" });
+    send({ id, cmd: "save-text", text: state.benchReport, model: "sard-speed.txt" });
+  };
   $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/sard" });
   $("btn-plan").onclick = () => send({ cmd: "offer-plan" });
   $("btn-ownkey").onclick = () => send({ cmd: "own-key" });
