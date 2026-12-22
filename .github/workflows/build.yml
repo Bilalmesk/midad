@@ -40,6 +40,15 @@ jobs:
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path dist/app/tools, dist/app/models | Out-Null
 
+      # One source for the version: the tag. Cargo.toml is stamped from it here
+      # so the binary, the page and the installer cannot disagree.
+      - name: Stamp the version into Cargo.toml
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          (Get-Content shell/Cargo.toml -Raw) -replace '(?m)^version = ".*"$', "version = `"$v`"" | Set-Content shell/Cargo.toml -NoNewline
+          Select-String -Path shell/Cargo.toml -Pattern '^version' | ForEach-Object { $_.Line }
+
       - name: Core tests
         working-directory: core
         run: go test ./...
@@ -137,6 +146,23 @@ jobs:
       # which is the truth until a listing exists; what must never happen is the
       # app printing nothing, because that would mean the gate is not on the
       # start-up path of the build people install.
+      # The artefact must agree with the tag before anything is published: the
+      # binary says its own version, the files carry it in their names, and a
+      # mismatch fails the build rather than shipping a wrong file name.
+      - name: The artefact agrees with the tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = "${{ steps.v.outputs.version }}"
+          $said = (& dist/app/sard-shell.exe --version).Trim()
+          Write-Host "binary says: $said"
+          if ($said -ne "sard $v") { throw "the binary says '$said' but the tag is $v" }
+          foreach ($f in @("dist/Sard-Setup-$v.exe", "dist/sard-$v-x64.msi")) {
+            if (-not (Test-Path $f)) { throw "expected $f, and it is not there" }
+          }
+          $stray = Get-ChildItem dist -Filter 'Sard-Setup-*.exe' | Where-Object { $_.Name -ne "Sard-Setup-$v.exe" }
+          if ($stray) { throw "another version's installer is in dist: $($stray.Name)" }
+
       - name: Self-test the built app
         shell: pwsh
         run: |

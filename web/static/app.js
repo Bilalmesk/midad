@@ -255,6 +255,11 @@ function renderTranscript(tr) {
     row.onclick = () => { time.textContent = stamp(seg.from); };
     lines.appendChild(row);
   }
+  const note = $("tr-note");
+  if (note) {
+    note.textContent = tr.note || "";
+    note.hidden = !tr.note;
+  }
   renderSummary(tr.summary);
 }
 
@@ -414,6 +419,8 @@ function applyUiLanguage() {
 
 function wire() {
   applyUiLanguage();
+  const about = $("about-version");
+  if (about && window.__sardVersion) about.textContent = `Sard ${window.__sardVersion} · MIT · made by Bilal Meskine`;
 
   $("btn-min").onclick = () => send({ cmd: "window", action: "minimise" });
   $("btn-max").onclick = () => send({ cmd: "window", action: "maximise" });

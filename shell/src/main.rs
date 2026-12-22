@@ -30,7 +30,15 @@ enum UserEvent {
     Toast(String, bool),
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 fn main() {
+    // The version this build actually carries, asked of the binary rather than
+    // of a file: CI compares it with the tag before a release goes out.
+    if std::env::args().any(|a| a == "--version") {
+        println!("sard {VERSION}");
+        return;
+    }
     // The builder's proof line, printed by the built app: it provisions this
     // computer's key and reads GET /wallet for real.
     if std::env::var_os("PUBLIK_SELF_TEST").is_some() {
@@ -147,7 +155,7 @@ fn build_webview(
                 .body(body.to_vec().into())
                 .expect("response")
         })
-        .with_initialization_script(&format!("window.__sardToken = '{token}';"))
+        .with_initialization_script(&format!("window.__sardToken = '{token}'; window.__sardVersion = '{VERSION}';"))
         .with_url(format!("sard://localhost/index.html?t={token}"))
         .with_ipc_handler(move |request| {
             let body = request.body().to_string();

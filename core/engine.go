@@ -48,6 +48,7 @@ type Transcript struct {
 	Text       string    `json:"text"`
 	Segments   []Segment `json:"segments"`
 	Summary    string    `json:"summary,omitempty"`
+	Note       string    `json:"note,omitempty"`
 	Engine     string    `json:"engine"`
 }
 
@@ -384,10 +385,10 @@ func firstLine(s string) string {
 // transcribing. It is cheap on purpose: the caller hands it the first thirty
 // seconds, so a two-hour file does not wait for a full pass to learn which
 // model it needs.
-func detectLanguage(ctx context.Context, wav string) (string, error) {
+func detectLanguage(ctx context.Context, wav string) (string, float64, error) {
 	wp := whisperPath()
 	if wp == "" {
-		return "", errText("whisper-cli is missing from this build")
+		return "", 0, errText("whisper-cli is missing from this build")
 	}
 	model := ""
 	for _, name := range []string{"tiny", "base", "small", "medium"} {
@@ -397,17 +398,18 @@ func detectLanguage(ctx context.Context, wav string) (string, error) {
 		}
 	}
 	if model == "" {
-		return "", errText("no model is available: download one in Settings")
+		return "", 0, errText("no model is available: download one in Settings")
 	}
 	cmd := exec.CommandContext(ctx, wp, "-m", model, "-f", wav, "-t", strconv.Itoa(threads()), "-dl")
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	lang := ""
+	var prob float64
 	sc := bufio.NewScanner(stderr)
 	for sc.Scan() {
 		line := sc.Text()
@@ -416,13 +418,20 @@ func detectLanguage(ctx context.Context, wav string) (string, error) {
 			if f := strings.Fields(rest); len(f) > 0 {
 				lang = strings.ToLower(strings.Trim(f[0], ".,"))
 			}
+			// The guess comes with its own confidence, and it matters: Urdu is
+			// detected as English at 0.28, which is a wrong answer, not a hint.
+			if j := strings.Index(rest, "p = "); j >= 0 {
+				if p, err := strconv.ParseFloat(strings.TrimRight(rest[j+4:], ")\n "), 64); err == nil {
+					prob = p
+				}
+			}
 		}
 	}
 	_ = cmd.Wait()
 	if lang == "" {
-		return "", errText("the language could not be detected")
+		return "", 0, errText("the language could not be detected")
 	}
-	return lang, nil
+	return lang, prob, nil
 }
 
 // firstSeconds cuts a short probe out of the file, so detection reads a few

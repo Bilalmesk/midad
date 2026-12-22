@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -256,15 +257,26 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		job.fail(errText("the " + req.Model + " model is not downloaded yet"))
 		return
 	}
+	detectedNote := ""
 	// Which language is this? Detection reads the first thirty seconds, not the
 	// whole file, so a two-hour recording does not wait to learn that it needs a
 	// different engine.
 	if req.Lang == "" || req.Lang == "auto" {
 		probe := filepath.Join(tmp, "probe.wav")
 		if err := firstSeconds(ctx, req.Path, probe, 30); err == nil {
-			if lang, err := detectLanguage(ctx, probe); err == nil {
-				job.set("detect", 19, "detected "+lang)
-				req.Lang = lang
+			if lang, prob, err := detectLanguage(ctx, probe); err == nil {
+				// A guess with no confidence behind it is not a language. Below
+				// half, whisper decides per window and the transcript says the
+				// guess was unsure, rather than pinning a wrong language and
+				// producing confident nonsense in it.
+				if prob > 0 && prob < 0.5 {
+					job.set("detect", 19, fmt.Sprintf("not sure this is %s (%.0f%%); letting the model decide", lang, prob*100))
+					detectedNote = fmt.Sprintf("The language was not clear: the closest guess was %s at %.0f%% confidence. Check the text, and set the language if it looks wrong.", lang, prob*100)
+					req.Lang = "auto"
+				} else {
+					job.set("detect", 19, fmt.Sprintf("detected %s (%.0f%%)", lang, prob*100))
+					req.Lang = lang
+				}
 			}
 		}
 	}
@@ -333,6 +345,9 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	}
 	if isArabic(req.Lang) && tr.Engine != "whisper.cpp (fallback)" {
 		tr.Model = "cohere-nano"
+	}
+	if detectedNote != "" {
+		tr.Note = detectedNote
 	}
 	tr.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	tr.ElapsedMs = int(time.Since(started).Milliseconds())
