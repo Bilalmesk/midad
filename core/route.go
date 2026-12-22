@@ -105,10 +105,16 @@ func probeSeconds(durationMs float64) int {
 	return seconds
 }
 
-// detectRoute is the whole language decision: a thirty second listen, and a
-// longer second one when the first guess is unsure. It also reports how long it
-// spent deciding, because on a slow machine that is real time the user waits
-// through, and a short file should not hide it.
+// detectRoute is the whole language decision, run as a ladder so the expensive
+// detector only runs where the cheap one was not good enough:
+//
+//	tiny on the first thirty seconds   - right for the easy majority, and fast
+//	base on the same audio             - only when tiny was unsure
+//	base on a longer listen            - only when base was unsure too
+//
+// It also reports how long it spent deciding and how many listens it took,
+// because on a slow machine that is real time the user waits through, and a
+// short file should not hide it.
 func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (route, int, float64, error) {
 	started := time.Now()
 	elapsed := func() float64 { return time.Since(started).Seconds() }
@@ -117,7 +123,7 @@ func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (rout
 	if err := firstSeconds(ctx, src, probe, 30); err != nil {
 		return route{}, 0, elapsed(), err
 	}
-	lang, prob, err := detectLanguage(ctx, probe)
+	lang, prob, err := detectLanguage(ctx, probe, "tiny")
 	if err != nil {
 		return route{}, 0, elapsed(), err
 	}
@@ -126,17 +132,22 @@ func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (rout
 		return r, 1, elapsed(), nil
 	}
 
-	// Always a second listen when the first was unsure, whatever the length.
-	// A short file is where a wrong guess hurts most - a ten second Arabic voice
-	// note is the commonest thing anyone transcribes - so length is not the
-	// test; cost is reported separately in the bench instead. The window is the
-	// smaller of sixty seconds and the file's own length, so it never asks for
-	// audio that is not there.
+	// Tiny was unsure. Base is the detector that can tell Hebrew from Arabic, so
+	// it gets the same thirty seconds before anything longer is cut.
+	if lang, prob, err = detectLanguage(ctx, probe, "base"); err == nil {
+		if r = decideRoute(lang, prob); !r.Unsure {
+			return r, 1, elapsed(), nil
+		}
+	}
+
+	// Still unsure: listen longer, with the model that can tell them apart. The
+	// window is the smaller of sixty seconds and the file's own length, so it
+	// never asks for audio that is not there.
 	longer := filepath.Join(tmp, "probe-long.wav")
 	if err := firstSeconds(ctx, src, longer, probeSeconds(durationMs)); err != nil {
 		return r, 1, elapsed(), nil
 	}
-	lang2, prob2, err := detectLanguage(ctx, longer)
+	lang2, prob2, err := detectLanguage(ctx, longer, "base")
 	if err != nil {
 		return r, 1, elapsed(), nil
 	}

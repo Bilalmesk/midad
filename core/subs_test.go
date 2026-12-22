@@ -454,3 +454,26 @@ func TestProbeSeconds(t *testing.T) {
 		}
 	}
 }
+
+// The detector ladder only pays for base when tiny was unsure. These are the
+// measured tiny answers, so the cheap path is checked against real numbers.
+func TestLadderEscalatesOnlyWhenUnsure(t *testing.T) {
+	cases := []struct {
+		lang     string
+		prob     float64
+		escalate bool
+	}{
+		{"de", 0.99, false}, // tiny is sure: no base run, no second listen
+		{"zh", 0.94, false},
+		{"ar", 0.97, false},
+		{"ar", 0.68, true}, // Hebrew read as Arabic: base and a longer listen
+		{"fa", 0.31, true},
+		{"en", 0.28, true}, // Urdu read as English
+		{"sw", 0.35, true},
+	}
+	for _, c := range cases {
+		if got := decideRoute(c.lang, c.prob).Unsure; got != c.escalate {
+			t.Fatalf("%s at %.2f: escalate=%v want %v", c.lang, c.prob, got, c.escalate)
+		}
+	}
+}

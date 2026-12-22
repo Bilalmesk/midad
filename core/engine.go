@@ -411,21 +411,16 @@ func firstLine(s string) string {
 // transcribing. It is cheap on purpose: the caller hands it the first thirty
 // seconds, so a two-hour file does not wait for a full pass to learn which
 // model it needs.
-func detectLanguage(ctx context.Context, wav string) (string, float64, error) {
+// detectLanguage asks one model what language it hears. Which model is the
+// caller's choice: detection runs as a ladder, tiny first and base only when
+// tiny is unsure, so the cheap answer is paid for once and the expensive one
+// only where it is needed.
+func detectLanguage(ctx context.Context, wav, name string) (string, float64, error) {
 	wp := whisperPath()
 	if wp == "" {
 		return "", 0, errText("whisper-cli is missing from this build")
 	}
-	// The bundled base model, not tiny: language detection is a classifier, and
-	// tiny called Hebrew "Arabic" at 0.68 where base called it Hebrew at 0.65.
-	// A better detector is worth its seconds on the unsure path.
-	model := ""
-	for _, name := range []string{"base", "small", "medium", "tiny"} {
-		if p := modelPath(name); p != "" {
-			model = p
-			break
-		}
-	}
+	model := modelPath(name)
 	if model == "" {
 		return "", 0, errText("no model is available: download one in Settings")
 	}

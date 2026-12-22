@@ -152,10 +152,17 @@ too:
 - **Detection runs on `base`, not `tiny`.** The table above was `tiny`. On the
   same audio, `tiny` called Hebrew Arabic at 0.68 where `base` calls it Hebrew at
   0.65. A detector that cannot tell the two apart is not a detector.
-- **An unsure guess gets a second, longer listen**, and the surer listen wins:
-  Hebrew 0.68 as Arabic from 30 s becomes 0.65 as Hebrew from 60 s; Persian 0.31
-  becomes 0.64, over the pinning bar. Which listen wins is a pure function
-  (`secondListen`) with tests, not two `if`s in the job runner.
+- **Detection is a ladder, not one model.** Tiny first, because it is cheap and
+  right for the easy majority; base only when tiny is unsure; a longer listen
+  only when base is unsure too. On thirty second probes, one thread: German
+  `de 0.994` from tiny in 11 s against `de 0.992` from base in 27 s, so the
+  confident case pays 11 s instead of 27. Hebrew `ar 0.680` from tiny (wrong,
+  and unsure) against `he 0.635` from base (right, and above the pinning bar),
+  so the base step is what saves it. Persian `ar 0.644` from tiny against
+  `en 0.407` from base: both wrong, so it goes on to the longer listen.
+- **An unsure guess gets a second, longer listen**, and the surer listen wins.
+  Which listen wins is a pure function (`secondListen`) with tests, not two `if`s
+  in the job runner.
 - **Arabic below the engine bar is pinned to whisper in Arabic**, not left on
   auto. A ten second Arabic voice note on auto came back in Latin letters
   ("Copyright? Good to fallak, stand back"), which is unreadable; on the same
@@ -164,13 +171,34 @@ too:
   only safe because the second listen moves Hebrew and Persian away from Arabic
   first.
 
+### Persian and Hebrew through the real route
+
+The two languages that were nearly sent to the Arabic engine, run through the
+route the app actually uses (detection ladder, then whisper pinned to the
+language the route chose), thirty second probes, one thread:
+
+| File | tiny | base | Route | Transcript |
+| --- | --- | --- | --- | --- |
+| Hebrew HEHE001 | ar 0.680 | he 0.635 | pinned Hebrew, note names it | Hebrew script (63 Hebrew letters; the English intro stays Latin) |
+| Persian FAFA001 | ar 0.644 | en 0.407 | unsure, whisper on auto | Latin transliteration |
+
+Hebrew is fixed: base names it at 0.635, which is over the pinning bar, so the
+script is right. Persian FAFA001 is not fixed by either detector at 30 s or at
+60 s (`en 0.406`), so it still comes back in Latin letters and the transcript
+says the language was unclear and to set it by hand. Setting Persian by hand
+produces correct Persian script (see the pinned row above). The remaining work
+is a better detector or a Persian-specific model, not a routing change.
+
 `scriptMismatch` still reads the finished text and reports Persian (پ چ ژ گ) or
 Hebrew letters in a transcript labelled Arabic, because the output is the last
 place that mistake can be caught.
 
-What the second listen costs, measured on this one-core machine: a ten second
-clip spends 52.7 s deciding its language - two listens, 5.3 times the audio's own
-length - and 63.7 s in total. The bench reports detection as its own stage, with
+What the ladder and the second listen cost, measured on this one-core machine:
+a confident file pays for tiny only (11 s on a thirty second probe); an unsure
+file pays tiny plus base (33 s); a file that needs the long listen pays all
+three. A ten second clip spends 52.7 s deciding its language - 5.3 times the
+audio's own length - and 63.7 s in total. That is slower than base alone on an
+unsure file, and the trade is deliberate: most files are the confident case. The bench reports detection as its own stage, with
 the number of listens and that time as a share of the audio, so the cost shows up
 in the Settings export instead of hiding in the total. On a multi-core machine it
 is seconds; that has not been measured here.
