@@ -436,9 +436,32 @@ function renderTranscript(tr) {
   }
   const note = $("tr-note");
   if (note) {
-    note.textContent = tr.note || "";
-    note.hidden = !tr.note;
+    const text = noteText(tr);
+    note.textContent = text;
+    note.hidden = !text;
   }
+}
+
+// The transcript note arrives as facts as well as a sentence, so the Arabic
+// interface can say it in Arabic. A note this table does not know falls back to
+// the sentence the core wrote: English, but true, and never dropped.
+const NOTE_AR = {
+  "arabic-whisper": (name, conf) =>
+    "عربية بثقة " + conf + "؛ فُرّغت ب whisper لا بالمحرّك العربي. إن بدا النص خطأً فاضبط اللغة يدوياً.",
+  pinned: (name, conf) =>
+    name + "، بثقة " + conf + "، ففُرّغت على أنها " + name + ". إن بدا النص خطأً فاضبط اللغة يدوياً.",
+  unsure: (name, conf) =>
+    "لم تكن اللغة واضحة: أقرب تخمين " + name + " بثقة " + conf + ". راجع النص واضبط اللغة إن بدا خطأً.",
+  chosen: (name) => name + "، اخترتها بنفسك.",
+};
+
+function noteText(tr) {
+  if (state.ui === "ar" && tr && tr.noteKind && NOTE_AR[tr.noteKind]) {
+    const name = LANG_AR_BY_CODE[tr.noteLang] || LANG_AR[tr.noteLang] || tr.noteLang || "";
+    const sentence = NOTE_AR[tr.noteKind](name, tr.noteConf || "");
+    return tr.noteExtra ? sentence + " " + tr.noteExtra : sentence;
+  }
+  return (tr && tr.note) || "";
 }
 
 function stamp(ms) {

@@ -275,6 +275,12 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	// transcript should never read as if the app decided something they did.
 	detectedNote := ""
 	detectedNote = chosenNote(req.Lang)
+	// The same note as facts, so the window can say it in the interface
+	// language instead of showing an English sentence to an Arabic reader.
+	noteKind, noteLang, noteConf := "", "", ""
+	if req.Lang != "" && req.Lang != "auto" {
+		noteKind, noteLang = "chosen", req.Lang
+	}
 	// Which engine runs is the route's decision, not the language's: Arabic
 	// guessed with low confidence is pinned to whisper, and only a confident
 	// Arabic guess reaches the engine that can do nothing else.
@@ -291,6 +297,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 			req.Lang = r.Lang
 			engine = r.Engine
 			detectedNote = r.Note
+			noteKind, noteLang, noteConf = r.NoteKind, r.NoteLang, r.NoteConf
 			job.detected(listens, seconds)
 		}
 	}
@@ -365,6 +372,7 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	}
 	if detectedNote != "" {
 		tr.Note = detectedNote
+		tr.NoteKind, tr.NoteLang, tr.NoteConf = noteKind, noteLang, noteConf
 	}
 	// The output itself can contradict the label: Persian or Hebrew written in
 	// Arabic letters is the failure this app must never ship quietly.
@@ -374,6 +382,10 @@ func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 		} else {
 			tr.Note = note
 		}
+		// Kept apart as well: the translated sentence covers detection, and this
+		// one is about the text itself, so the window shows both rather than
+		// dropping one to translate the other.
+		tr.NoteExtra = note
 	}
 	tr.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	tr.ElapsedMs = int(time.Since(started).Milliseconds())

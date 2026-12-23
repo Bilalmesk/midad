@@ -57,8 +57,8 @@ type Transcript struct {
 	NoteConf string `json:"noteConf,omitempty"`
 	// NoteExtra is a sentence the note carries that is not about detection, the
 	// script mismatch today. It stays as written, after the translated sentence.
-	NoteExtra  string    `json:"noteExtra,omitempty"`
-	Engine     string    `json:"engine"`
+	NoteExtra string `json:"noteExtra,omitempty"`
+	Engine    string `json:"engine"`
 }
 
 func ffmpegPath() string { return toolPath("ffmpeg") }

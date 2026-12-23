@@ -173,6 +173,7 @@ func handle(req Request, jobs *jobQueue) {
 		reply(map[string]any{
 			"lang": r.Lang, "engine": r.Engine, "unsure": r.Unsure,
 			"note": r.Note, "listens": listens, "seconds": round2(seconds),
+			"noteKind": r.NoteKind, "noteLang": r.NoteLang, "noteConf": r.NoteConf,
 		})
 
 	case "bench":
