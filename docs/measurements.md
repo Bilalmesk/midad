@@ -257,8 +257,23 @@ Per language, C against A:
 Two files change answer between A and C. Swahili lesson 001: the ladder said
 English at 0.594 after two listens, the vote says Swahili with two windows at
 0.58 and 0.73, in 34 s instead of 65. Ukrainian lesson 001: the ladder said
-Ukrainian at 0.803, the vote says Russian with all three windows at 0.29, 0.32
-and 0.54. That is the cost of the change, stated rather than averaged away.
+Ukrainian at 0.803, and in the script's model of C the vote says Russian with
+all three windows at 0.29, 0.32 and 0.54.
+
+**The build does not lose that file, and the reason matters.** The script's C
+takes a majority; the shipped rule keeps the older gate as well - the vote must
+be unanimous *and* its mean confidence must clear the pinning bar before it is
+believed. Ukrainian's three windows all said Russian but averaged 0.38, under
+the bar, so base got the long listen and named Ukrainian at 0.803. Measured
+through the built binary's own detection path over the same 32 files: **28 of 32
+correct**, one more than the ladder and equal to D, with Swahili fixed and no
+language lost.
+
+That app-path number is the one that describes what ships, and its timing (770 s
+over the 32 files) includes cutting the windows with ffmpeg. The script's
+figures above count model time only, so 770 against 656 is not a before-and-after
+and is not presented as one: the like-for-like cost claim is the script's, C 611
+against A 656.
 
 Arabic and English, the two languages this app is built around, are unchanged in
 answer and in time: 8 of 8 at 91 s, 3 of 3 at 34 s.
