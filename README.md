@@ -129,6 +129,15 @@ behind it, and the files that were wrong are named rather than only counted.
 | **All** | **60** | **55** | **92%** | |
 <!-- END bench -->
 
+**The detector changed in 0.1.5.** The table above was measured with the rule
+before it: thirty seconds on tiny, then a vote over three windows, then base.
+This build listens to twenty seconds first and takes that answer when it is
+confident, and only pays for a vote when it is not. On the thirty-two lessons
+that survived the corpus it answers the same number correctly in 7 per cent less
+model time, with Arabic and English unchanged in answer and in time. The full
+comparison, the two files that change answer, and what the 0.75 bar is a bet on
+are in [docs/measurements.md](docs/measurements.md).
+
 Three things were tried on the speed, and two of them were rejected on the
 numbers rather than on taste. Removing silence before the model sees it saves
 time and loses words - cutting one second out of thirty lost six to nine of

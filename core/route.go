@@ -155,52 +155,61 @@ func tallyVotes(votes []vote) (winner string, meanConf float64, unanimous bool) 
 	return best, sum[best] / float64(count[best]), bestN == len(votes)
 }
 
-// detectRoute is the whole language decision:
+// shortCircuitBar is the confidence at which the first twenty second listen is
+// believed and the vote is never paid for.
 //
-//	tiny on the first thirty seconds  - right for the easy majority, and cheap
-//	tiny over three twenty second windows, voted
-//	base on the thirty seconds        - only when the vote was not unanimous
+// It is a bet, not a guarantee, and this is what the bet rests on: on the course
+// corpus 21 of 32 files had a first window at or above this bar, and one of
+// those was wrong - Persian lesson 001, called English at 0.80. The two Urdu
+// files called Hindi at 0.95 are wrong under every rule tried, because spoken
+// Urdu sounds like Hindi, so they say nothing about where the bar belongs. That
+// leaves one wrong confident first window in nineteen, and the language control
+// in Settings is what covers it.
+//
+// Measured on the same 32 files, 13 languages: this rule answers 27 correctly,
+// the same as the listen-more ladder it replaced, for 611 seconds of model time
+// against 656. Arabic is 8 of 8 at the same 91 seconds and English 3 of 3 at the
+// same 34. A higher bar was measured too (0.90): it fixed Persian but lost
+// Ukrainian, cost 703 seconds, and doubled the time on Arabic for the same
+// answer. Four languages have no file in the corpus at all: Korean, Dutch,
+// Polish, Russian.
+const shortCircuitBar = 0.75
+
+// listen is one detection pass: a window of the file, read by a named model.
+// Passing it in is what lets the decision below be tested on listen counts
+// without a model or a file.
+type listen func(startSec, seconds int, model string) (string, float64, error)
+
+// detectWith is the whole language decision, with no I/O of its own:
+//
+//	first twenty seconds, tiny    - if it is sure, that is the answer, one listen
+//	two more twenty second windows, voted - only when the first was not sure
+//	base on the long listen       - only when the vote split
 //
 // The vote exists because one window is not always representative: measured on
-// the course corpus, Hebrew lesson 050 was called English twice by the ladder
-// and Hebrew by two of three windows. The base step exists because the vote is
-// not always right either: Dutch lesson 001 split 2:1 for English on thin
+// the course corpus, Hebrew lesson 050 was called English by the ladder and
+// Hebrew by two of three windows. The base step exists because the vote is not
+// always right either: Dutch lesson 001 split 2:1 for English on thin
 // confidences where base called Dutch at 0.944.
 //
-// The gate is unanimity, not a threshold, and it also requires the winner's mean
-// confidence to clear the pinning bar: a unanimous low-confidence vote must not
-// pin a language the app should be unsure about.
-//
-// It reports how long it spent deciding and how many listens it took, because on
-// a slow machine that is real time the user waits through.
-func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (route, int, float64, error) {
-	started := time.Now()
-	elapsed := func() float64 { return time.Since(started).Seconds() }
-
-	probe := filepath.Join(tmp, "probe.wav")
-	if err := firstSeconds(ctx, src, probe, 30); err != nil {
-		return route{}, 0, elapsed(), err
-	}
-	lang, prob, err := detectLanguage(ctx, probe, "tiny")
+// It reports how many listens it took, because on a slow machine that is real
+// time the user waits through, and because a change that quietly starts paying
+// three listens for every file should fail a test rather than a stopwatch.
+func detectWith(read listen, durationMs float64) (route, int, error) {
+	lang, prob, err := read(0, 20, "tiny")
 	if err != nil {
-		return route{}, 0, elapsed(), err
+		return route{}, 0, err
 	}
-	first := decideRoute(lang, prob)
-	if !first.Unsure {
-		return first, 1, elapsed(), nil
-	}
-
 	listens := 1
-	var votes []vote
-	for _, startSec := range []int{0, 20, 40} {
+	if prob >= shortCircuitBar {
+		return decideRoute(lang, prob), listens, nil
+	}
+	votes := []vote{{lang, prob}}
+	for _, startSec := range []int{20, 40} {
 		if durationMs > 0 && float64(startSec)*1000 >= durationMs {
 			break
 		}
-		w := filepath.Join(tmp, "probe-w"+itoa(startSec)+".wav")
-		if err := window(ctx, src, w, startSec, 20); err != nil {
-			break
-		}
-		l, p, err := detectLanguage(ctx, w, "tiny")
+		l, p, err := read(startSec, 20, "tiny")
 		if err != nil {
 			break
 		}
@@ -209,22 +218,41 @@ func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (rout
 	}
 	winner, meanConf, unanimous := tallyVotes(votes)
 	if winner == "" {
-		return first, listens, elapsed(), nil
+		return decideRoute(lang, prob), listens, nil
 	}
+	// Unanimity, not a majority, is what the vote needs before it pins a
+	// language: a 2:1 split on thin confidences is what Dutch lesson 001 looked
+	// like when base was right and the vote was wrong.
 	if unanimous && meanConf >= pinThreshold {
-		return decideRoute(winner, meanConf), listens, elapsed(), nil
+		return decideRoute(winner, meanConf), listens, nil
 	}
 	// The windows disagreed, or agreed weakly. Base is the better detector, so
-	// it gets the thirty seconds and the last word when it is confident.
-	if lb, pb, err := detectLanguage(ctx, probe, "base"); err == nil {
+	// it gets the long listen and the last word when it is confident.
+	if lb, pb, err := read(0, probeSeconds(durationMs), "base"); err == nil {
 		listens++
 		if rb := decideRoute(lb, pb); !rb.Unsure {
-			return rb, listens, elapsed(), nil
+			return rb, listens, nil
 		}
 	}
 	// Nobody is sure. The vote still names the best guess, and the transcript
 	// says the guess was not believed.
-	return decideRoute(winner, meanConf), listens, elapsed(), nil
+	return decideRoute(winner, meanConf), listens, nil
+}
+
+// detectRoute is detectWith over real audio: it cuts the windows and runs the
+// models. The decision itself is above, where it can be tested.
+func detectRoute(ctx context.Context, src, tmp string, durationMs float64) (route, int, float64, error) {
+	started := time.Now()
+	elapsed := func() float64 { return time.Since(started).Seconds() }
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		w := filepath.Join(tmp, "probe-"+itoa(startSec)+"-"+itoa(seconds)+".wav")
+		if err := window(ctx, src, w, startSec, seconds); err != nil {
+			return "", 0, err
+		}
+		return detectLanguage(ctx, w, model)
+	}
+	r, listens, err := detectWith(read, durationMs)
+	return r, listens, elapsed(), err
 }
 
 // engineFor names the engine a language runs on. Every language without its own

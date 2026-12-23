@@ -481,3 +481,134 @@ func TestChosenLanguageNote(t *testing.T) {
 		t.Fatalf("unknown code: %q", got)
 	}
 }
+
+// The three shapes the detector can take, asserted on the listen count as well
+// as on the answer. A change that quietly starts paying three listens for every
+// file, or that stops voting when it should, has to fail here rather than on
+// somebody's laptop.
+func TestDetectTakesOneListenWhenTheFirstWindowIsSure(t *testing.T) {
+	reads := 0
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		reads++
+		if startSec != 0 || seconds != 20 || model != "tiny" {
+			t.Fatalf("first listen asked for %ds+%ds on %s", startSec, seconds, model)
+		}
+		return "de", 0.99, nil
+	}
+	r, listens, err := detectWith(read, 60000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listens != 1 || reads != 1 {
+		t.Fatalf("confident first window: %d listens (%d reads), want 1", listens, reads)
+	}
+	if r.Lang != "de" || r.Engine != "whisper" {
+		t.Fatalf("confident first window: %+v, want de on whisper", r)
+	}
+}
+
+// Arabic at 0.85 is not sure enough for the Arabic engine, but it is sure enough
+// not to pay for a vote: one listen, pinned to whisper, and the note says why.
+func TestArabicBelowTheEngineBarStillTakesOneListen(t *testing.T) {
+	reads := 0
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		reads++
+		return "ar", 0.85, nil
+	}
+	r, listens, err := detectWith(read, 60000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listens != 1 || reads != 1 {
+		t.Fatalf("arabic at 0.85: %d listens, want 1", listens)
+	}
+	if r.Lang != "ar" || r.Engine != "whisper" || !r.Unsure {
+		t.Fatalf("arabic at 0.85: %+v, want ar on whisper and unsure", r)
+	}
+}
+
+// An unsure first window buys two more windows and a vote, and a unanimous vote
+// is believed without a base run: three listens, not four.
+func TestDetectVotesWhenTheFirstWindowIsNotSure(t *testing.T) {
+	calls := 0
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		calls++
+		if model != "tiny" {
+			t.Fatalf("vote ran %s; only tiny should run before a split", model)
+		}
+		switch calls {
+		case 1:
+			return "fa", 0.60, nil
+		case 2:
+			return "fa", 0.57, nil
+		default:
+			return "fa", 0.83, nil
+		}
+	}
+	r, listens, err := detectWith(read, 60000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listens != 3 || calls != 3 {
+		t.Fatalf("unsure first window: %d listens (%d calls), want 3", listens, calls)
+	}
+	if r.Lang != "fa" {
+		t.Fatalf("vote: %+v, want fa", r)
+	}
+}
+
+// A split vote hands the decision to base on the long listen, and that is the
+// only case that pays four listens.
+func TestDetectFallsBackToBaseWhenTheVoteSplits(t *testing.T) {
+	calls := 0
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		calls++
+		switch calls {
+		case 1:
+			return "en", 0.50, nil
+		case 2:
+			return "en", 0.39, nil
+		case 3:
+			return "nl", 0.74, nil
+		default:
+			if model != "base" {
+				t.Fatalf("the long listen ran %s, want base", model)
+			}
+			if seconds != 60 {
+				t.Fatalf("long listen asked for %ds, want 60", seconds)
+			}
+			return "nl", 0.944, nil
+		}
+	}
+	r, listens, err := detectWith(read, 600000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listens != 4 || calls != 4 {
+		t.Fatalf("split vote: %d listens (%d calls), want 4", listens, calls)
+	}
+	if r.Lang != "nl" || r.Unsure {
+		t.Fatalf("split vote: %+v, want Dutch and believed", r)
+	}
+}
+
+// A file shorter than the windows is never asked for audio it does not have.
+func TestShortFileNeverAsksPastItsEnd(t *testing.T) {
+	calls := 0
+	read := func(startSec, seconds int, model string) (string, float64, error) {
+		calls++
+		if startSec*1000 >= 13000 {
+			t.Fatalf("asked for a window at %ds in a 13 second file", startSec)
+		}
+		return "pl", 0.40, nil
+	}
+	_, listens, err := detectWith(read, 13000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One window, and then base on the long listen because 0.40 is under the
+	// pinning bar: two listens, and neither of them asks for audio past the end.
+	if listens != 2 || calls != 2 {
+		t.Fatalf("13 second file: %d listens (%d calls), want 2", listens, calls)
+	}
+}

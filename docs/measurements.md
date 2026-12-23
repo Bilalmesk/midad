@@ -207,6 +207,80 @@ the number of listens and that time as a share of the audio, so the cost shows u
 in the Settings export instead of hiding in the total. On a multi-core machine it
 is seconds; that has not been measured here.
 
+## The vote, and what the short-circuit costs
+
+The detector used to spend a ladder on a hard file: thirty seconds on tiny, then
+base on the same thirty, then base on a longer listen. The version in this build
+spends a vote instead: twenty seconds on tiny, and if that window is sure the
+answer is taken and nothing else runs; otherwise two more twenty second windows
+are read and the majority decides, and base gets the long listen only when the
+vote splits.
+
+These are the three rules on the same files, same machine, same models. **A** is
+the ladder, **C** is the short-circuit at 0.75 that this build ships, **D** is a
+short-circuit at 0.90. C and D are compared against A because A is what the
+vote replaced in the measurement script; the app as shipped in 0.1.4 already
+voted over three windows, so neither column is a before-and-after of 0.1.4.
+
+Thirty-two files, the lessons that survived from the course corpus, thirteen
+languages. Four languages the corpus used to cover have no file left at all:
+Korean, Dutch, Polish and Russian. Hebrew lesson 025, the file that started
+this, is not among them either.
+
+| | Files | Correct | Model seconds |
+| --- | --- | --- | --- |
+| A, the ladder | 32 | 27 | 656 |
+| C, short-circuit at 0.75 | 32 | 27 | 611 |
+| D, short-circuit at 0.90 | 32 | 28 | 703 |
+
+C is the same accuracy as the ladder for 7 per cent less model time. D is one
+file better and 7 per cent dearer, and on Arabic it is twice the time for the
+same answer, because Arabic first windows are often below 0.90 (0.35, 0.69) even
+when the file is obviously Arabic.
+
+Per language, C against A:
+
+| Language | Files | A correct | C correct |
+| --- | --- | --- | --- |
+| Arabic | 8 | 8 | 8 |
+| English | 3 | 3 | 3 |
+| Persian | 3 | 2 | 2 |
+| Hindi | 2 | 2 | 2 |
+| Japanese | 2 | 2 | 2 |
+| Turkish | 3 | 3 | 3 |
+| Chinese | 2 | 2 | 2 |
+| German, Spanish, Hebrew, Portuguese | 1 each | 4 | 4 |
+| Swahili | 1 | 0 | **1** |
+| Ukrainian | 1 | 1 | **0** |
+| Urdu | 3 | 0 | 0 |
+
+Two files change answer between A and C. Swahili lesson 001: the ladder said
+English at 0.594 after two listens, the vote says Swahili with two windows at
+0.58 and 0.73, in 34 s instead of 65. Ukrainian lesson 001: the ladder said
+Ukrainian at 0.803, the vote says Russian with all three windows at 0.29, 0.32
+and 0.54. That is the cost of the change, stated rather than averaged away.
+
+Arabic and English, the two languages this app is built around, are unchanged in
+answer and in time: 8 of 8 at 91 s, 3 of 3 at 34 s.
+
+### The bar is a bet, and this is its size
+
+Of the 32 files, 21 had a first window at or above 0.75. Three of those 21 were
+wrong: Persian lesson 001, called English at 0.80, and two Urdu files called
+Hindi at 0.95. The Urdu files are wrong under every rule tried, because spoken
+Urdu sounds like Hindi, so they say nothing about where the bar belongs. That
+leaves one wrong confident first window in nineteen, and the language control in
+Settings is what covers it.
+
+A bar of 0.90 does not buy safety the way it looks like it should: one of the
+confidently wrong windows was at 0.95. A bar is a bet on how often the first
+window is confidently wrong, not a guarantee.
+
+The listen counts are asserted in `core/subs_test.go`: one listen when the first
+window is sure, three when it is not, four when the vote splits and base has to
+settle it. A change that starts paying three listens for every file fails there
+rather than on somebody's laptop.
+
 ## Quantisation of the Arabic engine
 
 The Arabic engine ships as Q8_0. Smaller quants were run on the same slice of
