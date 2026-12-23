@@ -353,6 +353,35 @@ The cheap decode is 15 to 19 per cent faster and it costs accuracy, so it is a
 switch in Settings that is off by default, with that cost written next to it,
 rather than a default that quietly makes transcripts worse.
 
+## A bigger model, and what it costs
+
+Whisper reads thirty seconds of audio at a time, so a model's cost is per chunk
+rather than per file: a twenty second clip and a thirty second clip cost the
+same. Measured on this one shared virtual core, the same twenty second slice of
+English lesson 001, same settings, only the model changed:
+
+| Model | Time for the same clip |
+| --- | --- |
+| base, the default | 35.3 s |
+| small | 114.1 s |
+
+That is 3.2 times the time for the same audio. `medium` was downloaded and
+removed again: it did not finish one chunk in under two minutes on this machine,
+so this box cannot price it, and nothing in the app claims it can.
+
+Accuracy is not measured for small here, and the app does not claim it. On this
+slice base wrote "Copyright, good to for luck, stand back. 50 languages A free
+audio course in many languages", and small wrote only the second sentence: the
+clip opens with a spoken announcement over music and both models stumble on it,
+which is a property of the clip rather than of the models. A fair accuracy
+comparison needs clean speech and a reference text, which this corpus does not
+give us for English.
+
+What the Settings list can honestly say is about time: a bigger model costs
+about three times base for the same audio on a one-core machine, and on a
+machine with cores the ratio holds while the absolute numbers fall. The app's own
+speed panel measures the machine it runs on.
+
 ## What is not measured yet
 
 - Arabic WER on real recordings rather than synthetic speech.
