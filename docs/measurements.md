@@ -393,9 +393,9 @@ virtual core. Word error rate after lowercasing and stripping punctuation.
 | base | 6 | 174 | 18 | 10.3% | 30 to 75 s per clip |
 | small | 1 | 11 | 1 | 9.1% | 114.6 s for the same clip base did in 30.1 s |
 
-On the one clip both models ran, the output was the same sentence and the same
-single error ("matter" for "madder"), so small bought 3.8 times the time and
-nothing else. The other clips could not be run through small at all: a single
+On the one clip both models ran, both produced exactly the same sentence, and
+both had the same single error: the reference says "Mister Quilter", both models
+wrote "Mr. Quilter". So small bought 3.8 times the time and nothing else. The other clips could not be run through small at all: a single
 thirty second chunk takes 115 to 125 seconds here, and one shell invocation in
 this environment is capped at 120, so about half the attempts finish. **small
 sits at or above that ceiling on a single core**, which is the finding, and it is
