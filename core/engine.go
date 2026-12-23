@@ -49,6 +49,15 @@ type Transcript struct {
 	Segments   []Segment `json:"segments"`
 	Summary    string    `json:"summary,omitempty"`
 	Note       string    `json:"note,omitempty"`
+	// The note as facts, so the window can say it in the interface language
+	// without the routing rules being copied into the page: what the note is
+	// about, which language, and the confidence as a percentage.
+	NoteKind string `json:"noteKind,omitempty"`
+	NoteLang string `json:"noteLang,omitempty"`
+	NoteConf string `json:"noteConf,omitempty"`
+	// NoteExtra is a sentence the note carries that is not about detection, the
+	// script mismatch today. It stays as written, after the translated sentence.
+	NoteExtra  string    `json:"noteExtra,omitempty"`
 	Engine     string    `json:"engine"`
 }
 

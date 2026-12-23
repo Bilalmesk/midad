@@ -382,6 +382,34 @@ about three times base for the same audio on a one-core machine, and on a
 machine with cores the ratio holds while the absolute numbers fall. The app's own
 speed panel measures the machine it runs on.
 
+## Accuracy: base against small, on speech with a transcript
+
+Read speech with a manual transcript, from LibriSpeech's public dummy set: six
+English clips, 4.8 to 29.4 seconds, run through both models on this one shared
+virtual core. Word error rate after lowercasing and stripping punctuation.
+
+| Model | Clips | Words | Errors | WER | Time |
+| --- | --- | --- | --- | --- | --- |
+| base | 6 | 174 | 18 | 10.3% | 30 to 75 s per clip |
+| small | 1 | 11 | 1 | 9.1% | 114.6 s for the same clip base did in 30.1 s |
+
+On the one clip both models ran, the output was the same sentence and the same
+single error ("matter" for "madder"), so small bought 3.8 times the time and
+nothing else. The other clips could not be run through small at all: a single
+thirty second chunk takes 115 to 125 seconds here, and one shell invocation in
+this environment is capped at 120, so about half the attempts finish. **small
+sits at or above that ceiling on a single core**, which is the finding, and it is
+a property of the machine rather than of the model.
+
+That is why the model list says a bigger model is slower and does not say it is
+more accurate: on this evidence it is not.
+
+**Arabic is unmeasured here.** The public Arabic set that was to hand is two to
+five second dialect subtitle fragments, and whisper is not the engine Arabic
+runs on in this app - Cohere is. A number from it would have been 145 per cent
+word error and would have told nobody anything true. It needs continuous Modern
+Standard Arabic with a real transcript, and that has not been found yet.
+
 ## What is not measured yet
 
 - Arabic WER on real recordings rather than synthetic speech.

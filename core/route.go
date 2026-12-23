@@ -60,6 +60,12 @@ type route struct {
 	Unsure   bool   // the guess was not believed
 	Progress string // what to show in the job row
 	Note     string // what the transcript records, in words a person reads
+	// The note as facts, so the window can say it in the interface language:
+	// which of the four notes this is, the language it names, and the confidence
+	// already formatted the way the note writes it.
+	NoteKind string
+	NoteLang string
+	NoteConf string
 }
 
 // decideRoute is pure: same input, same answer, no context, no files, no model.
@@ -89,6 +95,7 @@ func decideRoute(lang string, prob float64) route {
 			Unsure:   true,
 			Progress: "sounds Arabic, " + pct(prob) + " sure; whisper, told Arabic",
 			Note:     "Arabic, detected at " + pct(prob) + " confidence, so whisper transcribed it rather than the Arabic engine. If the text looks wrong, set the language by hand.",
+			NoteKind: "arabic-whisper", NoteLang: "ar", NoteConf: pct(prob),
 		}
 	case prob >= pinThreshold:
 		// Not Arabic, and the guess is worth telling whisper. The note is the
@@ -98,6 +105,7 @@ func decideRoute(lang string, prob float64) route {
 		if prob < confidentThreshold {
 			r.Unsure = true
 			r.Note = langName(lang) + ", detected at " + pct(prob) + " confidence, so it was transcribed as " + langName(lang) + ". If the text looks wrong, set the language by hand."
+			r.NoteKind, r.NoteLang, r.NoteConf = "pinned", lang, pct(prob)
 		}
 		return r
 	default:
@@ -107,6 +115,7 @@ func decideRoute(lang string, prob float64) route {
 			Unsure:   true,
 			Progress: "not sure this is " + langName(lang) + " (" + pct(prob) + "); letting the model decide",
 			Note:     "The language was not clear: the closest guess was " + langName(lang) + " at " + pct(prob) + " confidence. Check the text, and set the language if it looks wrong.",
+			NoteKind: "unsure", NoteLang: lang, NoteConf: pct(prob),
 		}
 	}
 }
