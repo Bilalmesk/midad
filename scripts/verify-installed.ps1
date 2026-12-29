@@ -295,17 +295,21 @@ foreach ($line in ($out -split "`n")) {
   if (-not $t.StartsWith('{')) { continue }
   try { $events += ($t | ConvertFrom-Json) } catch {}
 }
-$tr = $events | Where-Object { $_.segments -and @($_.segments).Count -ge 1 } | Select-Object -Last 1
+# The transcript rides in the result of a result event, not at the top level:
+# reading the envelope's own fields found nothing and reported "no segments" for
+# a transcription that had in fact finished.
+$tr = $events | Where-Object { $_.event -eq 'result' -and $_.result -and @($_.result.segments).Count -ge 1 } | Select-Object -Last 1
 if (-not $tr) {
   $said = @($events | ForEach-Object {
       if ($_.error) { "error: $($_.error)" }
-      elseif ($_.event) { "$($_.event): $($_.detail)" }
+      elseif ($_.event) { "$($_.event): $($_.stage) $($_.detail)" }
     })
   $logTail = ''
   $log = Join-Path $env:APPDATA 'Midad\midad.log'
   if (Test-Path $log) { $logTail = (Get-Content $log -Tail 15) -join ' | ' }
   throw "the installed app did not transcribe. It said: $($said -join '; ') :: log: $logTail"
 }
+$tr = $tr.result
 if (-not $tr.text) { throw "the transcript is empty: $($tr | ConvertTo-Json -Compress)" }
 if (-not $tr.model) { throw "the transcript does not say which model produced it" }
 if ($tr.engine -notmatch 'whisper') { throw "the transcript came from '$($tr.engine)', not the speech engine" }
