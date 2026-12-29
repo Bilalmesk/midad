@@ -63,22 +63,23 @@ if ($upgrading) {
   $before = [System.Diagnostics.Process]::Start($psi0)
   $before.StandardInput.WriteLine((ConvertTo-Json @{ id = 1; cmd = 'env' } -Compress))
   $before.StandardInput.Flush()
-  $bsb = New-Object System.Text.StringBuilder
-  $bbuf = New-Object char[] 65536
-  $btask = $before.StandardOutput.ReadAsync($bbuf, 0, $bbuf.Length)
-  $bdeadline = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt $bdeadline) {
-    if ($btask.Wait(500)) {
-      $n = $btask.Result
-      if ($n -eq 0) { break }
-      [void]$bsb.Append($bbuf, 0, $n)
-      if ($bsb.ToString() -match '"models"') { break }
-      $btask = $before.StandardOutput.ReadAsync($bbuf, 0, $bbuf.Length)
+  # The old core answers "env" with a ready event; read it as the protocol says.
+  $envLine = ''
+  $envDeadline = (Get-Date).AddSeconds(30)
+  $envTask = $before.StandardOutput.ReadLineAsync()
+  while ((Get-Date) -lt $envDeadline) {
+    if ($envTask.Wait(500)) {
+      $line = $envTask.Result
+      if ($null -eq $line) { break }
+      $evt = ''
+      try { $evt = ($line | ConvertFrom-Json).event } catch {}
+      if ($evt -eq 'ready' -or $evt -eq 'result' -or $evt -eq 'error') { $envLine = $line; break }
+      $envTask = $before.StandardOutput.ReadLineAsync()
     }
+    if ($before.HasExited -and $envTask.IsCompleted) { break }
   }
   try { $before.StandardInput.Close() } catch {}
   & taskkill /T /F /PID $before.Id 2>&1 | Out-Null
-  $envLine = ($bsb.ToString() -split "`n" | Where-Object { $_ -match '"models"' } | Select-Object -Last 1)
   if (-not $envLine) { throw 'the previous release did not answer with its model list' }
   $beforeModels = ($envLine | ConvertFrom-Json).result.models
   $baseBefore = $beforeModels | Where-Object { $_.name -eq 'base' }
@@ -236,14 +237,14 @@ $seenPids[[int]$core.Id] = $true
 $badWindows = @()
 $children = @{}
 $sr = $core.StandardOutput
-$buf = New-Object char[] 65536
-$sb = New-Object System.Text.StringBuilder
-$readTask = $sr.ReadAsync($buf, 0, $buf.Length)
-# stderr is read on its own thread with a deadline. ReadToEnd blocks while any
-# process that inherited the handle is alive, and whisper-cli outlives the core
-# that started it - a hung check looks exactly like a slow one.
+# stderr is read on its own thread with a deadline: ReadToEnd blocks while a
+# process that inherited the handle is alive, and whisper-cli outlives the core.
 $errTask = $core.StandardError.ReadToEndAsync()
 $deadline = (Get-Date).AddMinutes(3)
+# Read whole lines and stop on the event the protocol documents, rather than on
+# a substring that happens to appear in one. See docs/core-protocol.md.
+$lines = New-Object System.Collections.Generic.List[string]
+$lineTask = $sr.ReadLineAsync()
 while ((Get-Date) -lt $deadline) {
   # ffmpeg and whisper-cli live for seconds, so the tree is sampled while it
   # runs: a console window that appears and closes still counts.
@@ -257,21 +258,21 @@ while ((Get-Date) -lt $deadline) {
   foreach ($win in ([Win]::All())) {
     if ($seenPids.ContainsKey($win[1]) -and $console -contains $win[2]) { $badWindows += "$($win[1]):$($win[2])" }
   }
-  if ($readTask.Wait(500)) {
-    $n = $readTask.Result
-    if ($n -eq 0) { break }
-    [void]$sb.Append($buf, 0, $n)
-    if ($sb.ToString() -match '"segments"') { break }
-    $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+  if ($lineTask.Wait(500)) {
+    $text = $lineTask.Result
+    if ($null -eq $text) { break }
+    $lines.Add($text)
+    $evt = ''
+    try { $evt = ($text | ConvertFrom-Json).event } catch {}
+    if ($evt -eq 'result' -or $evt -eq 'error' -or $evt -eq 'needs-model') { break }
+    $lineTask = $sr.ReadLineAsync()
   }
-  # The core exits when it has failed, so waiting out the deadline after that is
-  # only making the run longer.
-  if ($core.HasExited -and $readTask.IsCompleted) { break }
+  if ($core.HasExited -and $lineTask.IsCompleted) { break }
 }
 try { $core.StandardInput.Close() } catch {}
 # The whole tree, or whisper-cli keeps the pipes open and the check hangs.
 & taskkill /T /F /PID $core.Id 2>&1 | Out-Null
-$out = $sb.ToString()
+$out = ($lines -join "`n")
 $err = ''
 if ($errTask.Wait(5000)) { $err = $errTask.Result }
 # Everything a diagnosis could need, on disk, before any check decides whether
@@ -281,11 +282,11 @@ Set-Content -Path (Join-Path $OutDir 'core-stdout.txt') -Value $out
 Set-Content -Path (Join-Path $OutDir 'core-stderr.txt') -Value $err
 $appLog = Join-Path $env:APPDATA 'Midad\midad.log'
 if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'app-log.txt') -Force }
-# Whatever the core wrote next to the fixture or in its transcript folder.
 Get-ChildItem -Path $env:APPDATA\Midad -Recurse -Include *.json,*.srt,*.vtt,*.wav -ErrorAction SilentlyContinue |
   ForEach-Object { "$($_.FullName) $($_.Length)" } | Set-Content -Path (Join-Path $OutDir 'transcript-files.txt')
 Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
 if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
+
 # The core answers in JSON lines. Read them as events rather than trusting one
 # substring: a job that fails says so in one of them, and that sentence is the
 # whole diagnosis.
