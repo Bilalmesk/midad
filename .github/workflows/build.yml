@@ -259,9 +259,13 @@ jobs:
               foreach ($line in ($chunk -split "`n")) {
                 if ($line.Trim()) { $lines.Add($line) }
               }
-              # A queue acknowledgement is also a result with a job in it, so the
-              # wait is for the finished list of models, not for the first result.
-              if ($chunk -match '"event":"result"' -and $chunk -match '"downloaded":') { $done = $true; break }
+              # Wait for the last progress line, not for the first result: a
+              # queue acknowledgement is also a result, and the model list in it
+              # carries "downloaded" before anything has been downloaded, so
+              # stopping on that captured the start line and nothing else. The
+              # core sends percent 100 once the file is renamed into place, which
+              # is the one line that cannot arrive early.
+              if ($chunk -match '"percent":100') { $done = $true; break }
               $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
             }
           }
@@ -271,11 +275,13 @@ jobs:
           $progress = @($lines | Where-Object { $_ -match '"stage":"download"' })
           Write-Host "progress lines: $($progress.Count)"
           if ($progress.Count -lt 1) { throw "no download progress came back: $($lines -join ' | ')" }
-          $moving = @($progress | Where-Object { $_ -match '"percent":([1-9][0-9]?)' })
-          if ($moving.Count -lt 1) { throw "progress never moved off zero: $($progress -join ' | ')" }
-          if (-not ($lines | Where-Object { $_ -match '"event":"result"' -and $_ -match '"downloaded":' })) {
-            throw "the download never finished: $($lines -join ' | ')"
-          }
+          # 100 per cent is the deterministic line: the core sends it after the
+          # rename, whether the download took one second or one minute. Requiring
+          # a value between 1 and 99 was a test of the runner's network speed, and
+          # it failed on a fast runner where the whole file arrived inside the
+          # first 200 ms window.
+          $finished = @($progress | Where-Object { $_ -match '"percent":100' })
+          if ($finished.Count -lt 1) { throw "the download never reported 100 per cent: $($progress -join ' | ')" }
           $model = Join-Path $data 'models\ggml-tiny.bin'
           if (-not (Test-Path $model)) { throw "the model is not where the app looks for it: $model" }
           $size = (Get-Item $model).Length
