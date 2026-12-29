@@ -184,7 +184,11 @@ $sr = $core.StandardOutput
 $buf = New-Object char[] 65536
 $sb = New-Object System.Text.StringBuilder
 $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
-$deadline = (Get-Date).AddMinutes(6)
+# stderr is read on its own thread with a deadline. ReadToEnd blocks while any
+# process that inherited the handle is alive, and whisper-cli outlives the core
+# that started it - a hung check looks exactly like a slow one.
+$errTask = $core.StandardError.ReadToEndAsync()
+$deadline = (Get-Date).AddMinutes(3)
 while ((Get-Date) -lt $deadline) {
   # ffmpeg and whisper-cli live for seconds, so the tree is sampled while it
   # runs: a console window that appears and closes still counts.
@@ -205,12 +209,16 @@ while ((Get-Date) -lt $deadline) {
     if ($sb.ToString() -match '"segments"') { break }
     $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
   }
+  # The core exits when it has failed, so waiting out the deadline after that is
+  # only making the run longer.
+  if ($core.HasExited -and $readTask.IsCompleted) { break }
 }
 try { $core.StandardInput.Close() } catch {}
-if (-not $core.HasExited) { $core.Kill() }
+# The whole tree, or whisper-cli keeps the pipes open and the check hangs.
+& taskkill /T /F /PID $core.Id 2>&1 | Out-Null
 $out = $sb.ToString()
 $err = ''
-try { $err = $core.StandardError.ReadToEnd() } catch {}
+if ($errTask.Wait(5000)) { $err = $errTask.Result }
 Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
 if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
 if ($out -notmatch '"segments"') { throw "the installed app did not transcribe; stderr: $err" }
