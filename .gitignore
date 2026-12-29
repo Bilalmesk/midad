@@ -4,3 +4,4 @@ core/midad-core
 core/midad-core.exe
 *.part
 .env
+core/midad
