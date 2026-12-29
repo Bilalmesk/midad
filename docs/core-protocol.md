@@ -54,6 +54,24 @@ A transcript is inside the `result` of a `result` event:
 
 Reading `segments` off the top level of the line finds nothing, and a check that
 does that reports "no segments" for a transcription that finished correctly. It
-did, once: the 0.1.7 install gate failed twice on checks that read this output by
-substring and by the wrong level. Read `event` first, then the field the table
-above says the event carries.
+did, three times in one afternoon: the 0.1.7 install gate read this output by
+substring, then by the wrong level, then stopped at the acknowledgement - the
+first `result` after a `transcribe` is the queue acknowledgement, and it is told
+from the transcript only by having an `id`. Read `event` first, then `id`, then
+the field the table above says the event carries.
+
+## Two more ways a check lies about itself
+
+A check is a program, and it can be wrong in ways that have nothing to do with
+what it is checking. Both of these happened while writing the 0.1.7 gate:
+
+- **A script's verdict has to be stated.** The gate ended with `taskkill`, which
+  exits 128 when there is nothing left to kill, and the caller read
+  `$LASTEXITCODE` as the answer: every check had passed and the step failed. End
+  a script with its own exit, not with whatever ran last.
+- **The harness can report the consequence of its own previous step.** The fresh
+  install check ran first and left 0.1.7 on the machine, so installing 0.1.6 over
+  it answered 1638, "another version of this product is already installed". That
+  looks exactly like the upgrade being broken. Clear the machine before a test
+  that depends on what is already installed, and when a step fails immediately,
+  ask what the step before it left behind.
