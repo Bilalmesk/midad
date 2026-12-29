@@ -42,3 +42,22 @@ the build. The hashes are the check, not the tick.** Compare the sha256 the API
 reports for each asset with the sha256 of the same file inside the run's
 artifact; if they match, the release is the build. That is the sentence that
 stops this being re-litigated a month later.
+
+## Two rules this repository has already paid for
+
+**Assert on the signal that cannot mean anything else.** The model-download
+check once required a progress value between 1 and 99, and stopped reading at
+the first result line. Both were true for a while and then stopped being true:
+on a fast runner the whole 78 MB arrives inside the first 200 ms window, so the
+only line was the one that says zero, and the check failed on identical code that
+had passed an hour earlier. It now waits for percent 100, which the core sends
+after the file is renamed into place and which cannot arrive early. If the only
+signal available is also true of the wrong state, the check is measuring the
+clock, not the code.
+
+**Stage by name, and read `git status --porcelain` before any commit that does
+not.** A 9.7 MB Linux build of the core, `core/midad`, sat in the tree and
+reached a commit through `git commit -a`; the ignore list already had
+`midad-core` and `midad-core.exe`, and the third name slipped through anyway,
+because a list you have to remember to extend is not a guard. The ignore entry is
+there now as well, but the guard is reading the status before committing.

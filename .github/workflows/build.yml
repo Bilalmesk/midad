@@ -280,6 +280,11 @@ jobs:
           # a value between 1 and 99 was a test of the runner's network speed, and
           # it failed on a fast runner where the whole file arrived inside the
           # first 200 ms window.
+          #
+          # The rule, for whoever writes the next check: assert on the signal that
+          # cannot mean anything else. If the only signal available is also true of
+          # the wrong state - a value that is true for a while and then stops being
+          # true - the check is measuring the clock, not the code.
           $finished = @($progress | Where-Object { $_ -match '"percent":100' })
           if ($finished.Count -lt 1) { throw "the download never reported 100 per cent: $($progress -join ' | ')" }
           $model = Join-Path $data 'models\ggml-tiny.bin'
