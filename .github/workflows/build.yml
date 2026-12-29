@@ -16,6 +16,15 @@ on:
 permissions:
   contents: write
 
+env:
+  # The ffmpeg the app ships, named in one place. Upstream's release is tagged
+  # "latest" and its assets are named after that tag, so this path is a statement
+  # about what the build needs rather than a bet on what is newest. If that tag is
+  # deleted or replaced, the build fails at "Fetch ffmpeg" with a 404 - that is
+  # the moment to choose a new one here, deliberately, and let the transcription
+  # check prove it before a release carries it.
+  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -132,11 +141,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # The release is tagged "latest" and the asset names carry that word, so
-          # the path names the tag rather than asking GitHub for "the latest
-          # release" - which resolves to a different release and answered 404 on
-          # 29 December, failing the build before it built anything.
-          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+          # Named at the top of this file; see the note there.
+          $url = $env:FFMPEG_URL
           $ok = $false
           for ($i = 1; $i -le 3; $i++) {
             try {
