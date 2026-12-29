@@ -1,0 +1,236 @@
+# Use the installer, not the tree.
+#
+# Both defects reported for 0.1.5 were in a build that had passed every test,
+# because the tests ran against dist\app and the person reporting ran an
+# installer. Then 0.1.6 shipped a model the app could not see, the same way: a
+# layout that only existed inside the build. So this script takes the file
+# people download, checks its bytes, installs it quietly, and looks at what is
+# actually on disk and on screen.
+#
+#   pwsh -File scripts/verify-installed.ps1 -Installer <setup.exe> `
+#     -ExpectedSha256 <hex> -Fixture <wav> -OutDir <folder>
+#
+# It throws on the first thing that is wrong, and says what it saw.
+param(
+  [Parameter(Mandatory = $true)][string]$Installer,
+  [Parameter(Mandatory = $true)][string]$ExpectedSha256,
+  [Parameter(Mandatory = $true)][string]$Fixture,
+  [Parameter(Mandatory = $true)][string]$OutDir
+)
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+function Step($name) { Write-Host "`n== $name" }
+
+# ---------------------------------------------------------------- the bytes
+Step 'the installer is the one we published'
+if (-not (Test-Path $Installer)) { throw "no installer at $Installer" }
+$hash = (Get-FileHash $Installer -Algorithm SHA256).Hash.ToLower()
+$want = $ExpectedSha256.Trim().ToLower()
+if (-not $want) { throw 'no expected sha256 was given, so this check cannot tell this installer from any other' }
+if ($hash -ne $want) { throw "the installer is not the published one: $hash, expected $want" }
+Write-Host "$(Split-Path $Installer -Leaf): $((Get-Item $Installer).Length) bytes, sha256 $hash"
+
+# -------------------------------------------------------------- the install
+Step 'it installs the way he would'
+$p = Start-Process -FilePath $Installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+Write-Host "installer exit code $($p.ExitCode)"
+if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "the installer failed with $($p.ExitCode)" }
+$dir = Join-Path $env:LOCALAPPDATA 'Midad'
+if (-not (Test-Path (Join-Path $dir 'midad-shell.exe'))) { throw "nothing was installed into $dir" }
+Get-ChildItem -Recurse $dir | ForEach-Object { "$($_.FullName.Substring($dir.Length)) $($_.Length)" } | Sort-Object
+
+# ------------------------------------------------------------ what Windows sees
+Step 'the installed programs are Windows programs'
+function Get-Subsystem([string]$path) {
+  $fs = [System.IO.File]::OpenRead($path)
+  try {
+    $br = New-Object System.IO.BinaryReader($fs)
+    $fs.Position = 0x3C
+    $peOffset = $br.ReadInt32()
+    $fs.Position = $peOffset + 4 + 20 + 68
+    return $br.ReadUInt16()
+  } finally { $fs.Close() }
+}
+foreach ($exe in @('midad-shell.exe', 'midad-core.exe')) {
+  $path = Join-Path $dir $exe
+  if (-not (Test-Path $path)) { throw "$exe is not in the installed folder" }
+  $sub = Get-Subsystem $path
+  Write-Host "$exe subsystem $sub"
+  if ($sub -ne 2) { throw "the installed $exe is a console program (subsystem $sub): Windows opens a console window for it" }
+}
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public class Win {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public static List<object[]> All() {
+    var list = new List<object[]>();
+    EnumWindows((h, l) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      var c = new StringBuilder(256); GetClassName(h, c, 256);
+      var t = new StringBuilder(512); GetWindowText(h, t, 512);
+      RECT r; GetWindowRect(h, out r);
+      list.Add(new object[] { h.ToInt64(), (int)pid, c.ToString(), t.ToString(), IsWindowVisible(h), r.Left, r.Top, r.Right, r.Bottom });
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+}
+'@
+
+# A console window belongs to conhost, whose parent is whatever was started as a
+# console program, so the whole process tree has to be walked rather than the
+# shell alone.
+function Get-Tree([int]$root) {
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+  $seen = @{}
+  $queue = New-Object System.Collections.Queue
+  $queue.Enqueue($root)
+  $out = @()
+  while ($queue.Count -gt 0) {
+    $id = $queue.Dequeue()
+    if ($seen.ContainsKey($id)) { continue }
+    $seen[$id] = $true
+    $me = $all | Where-Object { $_.ProcessId -eq $id }
+    if ($me) { $out += $me }
+    $all | Where-Object { $_.ParentProcessId -eq $id } | ForEach-Object { $queue.Enqueue($_.ProcessId) }
+  }
+  return $out
+}
+
+$console = @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'PseudoConsoleWindow')
+
+# ------------------------------------------------------------------ the window
+Step 'it opens a window, and nothing opens beside it'
+$shell = Start-Process -FilePath (Join-Path $dir 'midad-shell.exe') -PassThru
+$deadline = (Get-Date).AddSeconds(60)
+$window = $null
+while ((Get-Date) -lt $deadline -and -not $window) {
+  Start-Sleep -Milliseconds 500
+  $mine = @([Win]::All() | Where-Object { $_[1] -eq $shell.Id -and $_[4] })
+  if ($mine.Count -gt 0) { $window = $mine | Sort-Object { ($_[7] - $_[5]) * ($_[8] - $_[6]) } -Descending | Select-Object -First 1 }
+}
+if (-not $window) { throw "the app started but no window appeared; the log is at $env:APPDATA\Midad\midad.log" }
+$w = [int]($window[7] - $window[5]); $h = [int]($window[8] - $window[6])
+Write-Host "app window: class '$($window[2])' title '$($window[3])' ${w}x${h}"
+if ($window[3] -ne 'Midad') { throw "the window is titled '$($window[3])', which is not the app" }
+if ($w -lt 400 -or $h -lt 300) { throw "the app window is ${w}x${h}, too small to be the app" }
+[void]([Win]::SetForegroundWindow([IntPtr]$window[0]))
+Start-Sleep -Seconds 3
+
+$tree = Get-Tree $shell.Id
+$pids = @($tree | ForEach-Object { $_.ProcessId })
+$bad = @([Win]::All() | Where-Object { $pids -contains $_[1] -and $console -contains $_[2] })
+foreach ($b in $bad) { Write-Host "CONSOLE WINDOW: pid $($b[1]) class $($b[2]) title '$($b[3])'" }
+if ($bad.Count -gt 0) { throw "$($bad.Count) console window(s) opened beside the app" }
+$hosts = @($tree | Where-Object { $_.Name -eq 'conhost.exe' })
+if ($hosts.Count -gt 0) { throw "$($hosts.Count) conhost.exe in the app's process tree" }
+Write-Host "no console window anywhere in the tree: $($tree.Count) processes ($($tree.Name -join ', '))"
+
+# What the window shows, so a person can look at it.
+Add-Type -AssemblyName System.Drawing
+$shot = Join-Path $OutDir 'installed-window.png'
+$bmp = New-Object System.Drawing.Bitmap($w, $h)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+try { $g.CopyFromScreen([int]$window[5], [int]$window[6], 0, 0, $bmp.Size) } catch { Write-Host "screen capture failed: $($_.Exception.Message)" }
+$g.Dispose()
+$bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+$bmp.Dispose()
+# A headless session hands back an all-black image, which would look like a dark
+# window rather than a failure. Say which it is.
+$probe = [System.Drawing.Bitmap]::FromFile($shot)
+$dark = 0; $seen = 0
+for ($x = 0; $x -lt $probe.Width; $x += 40) {
+  for ($y = 0; $y -lt $probe.Height; $y += 40) {
+    $seen++
+    if ($probe.GetPixel($x, $y).GetBrightness() -lt 0.05) { $dark++ }
+  }
+}
+$probe.Dispose()
+Write-Host "screenshot $shot, $dark of $seen sampled pixels dark"
+if ($seen -gt 0 -and $dark -eq $seen) { Write-Host '::warning::the screenshot is black: this runner has no visible desktop, so the picture is not evidence' }
+
+# ----------------------------------------------------------- the transcription
+Step 'it transcribes with the model it came with'
+if (-not (Test-Path $Fixture)) { throw "the fixture is missing: $Fixture" }
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = Join-Path $dir 'midad-core.exe'
+$psi.RedirectStandardInput = $true
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.UseShellExecute = $false
+$psi.WorkingDirectory = $dir
+$core = [System.Diagnostics.Process]::Start($psi)
+$core.StandardInput.WriteLine((ConvertTo-Json @{ id = 1; cmd = 'transcribe'; path = $Fixture; lang = 'en'; model = 'base' } -Compress))
+$core.StandardInput.Flush()
+
+$seenPids = @{}
+$seenPids[[int]$core.Id] = $true
+$badWindows = @()
+$children = @{}
+$sr = $core.StandardOutput
+$buf = New-Object char[] 65536
+$sb = New-Object System.Text.StringBuilder
+$readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+$deadline = (Get-Date).AddMinutes(6)
+while ((Get-Date) -lt $deadline) {
+  # ffmpeg and whisper-cli live for seconds, so the tree is sampled while it
+  # runs: a console window that appears and closes still counts.
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+  foreach ($proc in $all) {
+    if ($proc.ParentProcessId -eq $core.Id -or $seenPids.ContainsKey([int]$proc.ParentProcessId)) {
+      $seenPids[[int]$proc.ProcessId] = $true
+      $children[$proc.Name] = $true
+    }
+  }
+  foreach ($win in ([Win]::All())) {
+    if ($seenPids.ContainsKey($win[1]) -and $console -contains $win[2]) { $badWindows += "$($win[1]):$($win[2])" }
+  }
+  if ($readTask.Wait(500)) {
+    $n = $readTask.Result
+    if ($n -eq 0) { break }
+    [void]$sb.Append($buf, 0, $n)
+    if ($sb.ToString() -match '"segments"') { break }
+    $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+  }
+}
+try { $core.StandardInput.Close() } catch {}
+if (-not $core.HasExited) { $core.Kill() }
+$out = $sb.ToString()
+$err = ''
+try { $err = $core.StandardError.ReadToEnd() } catch {}
+Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
+if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
+if ($out -notmatch '"segments"') { throw "the installed app did not transcribe; stderr: $err" }
+
+# The transcript itself, parsed: a core that exits zero having transcribed
+# nothing is the failure this whole script exists to catch.
+$line = ($out -split "`n" | Where-Object { $_ -match '"segments"' } | Select-Object -Last 1)
+$tr = $line | ConvertFrom-Json
+if (-not $tr.segments -or $tr.segments.Count -lt 1) { throw "the transcript has no segments: $line" }
+if (-not $tr.text) { throw "the transcript is empty: $line" }
+if (-not $tr.model) { throw "the transcript does not say which model produced it: $line" }
+if ($tr.engine -notmatch 'whisper') { throw "the transcript came from '$($tr.engine)', not the speech engine" }
+$flat = ($tr.text.ToLower() -replace '[^\p{L}\s]', ' ')
+$expect = @('marina', 'bought', 'three', 'lemons', 'and', 'a', 'copper', 'kettle', 'on', 'thursday', 'morning')
+$missing = @()
+foreach ($word in $expect) { if ($flat -notmatch "\b$word\b") { $missing += $word } }
+if ($missing.Count -gt 0) { throw "the installed app's transcript is missing: $($missing -join ', ')" }
+Write-Host "transcript: $($tr.text.Trim())"
+Write-Host "model $($tr.model), engine $($tr.engine), $($tr.segments.Count) segments"
+
+# ------------------------------------------------------------------- tidy up
+Get-Process midad-shell, midad-core -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Write-Host "`nThe installed app does what the tree does: a window, no console, and a transcript."

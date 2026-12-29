@@ -225,6 +225,22 @@ jobs:
             if ($sub -ne 2) { throw "$exe is a console program (subsystem $sub): Windows opens a console window for it" }
           }
 
+      # The installer is what he runs, and 0.1.6 passed every check above and
+      # then shipped one that put the model where the app does not look. So the
+      # installer this run built is installed and used here, before the release
+      # can carry it. Same script the Installed build workflow runs against a
+      # published release.
+      - name: Install what this run built, and use the installed app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem dist -Filter 'Midad-*-Setup.exe')
+          if ($setup.Count -ne 1) { throw "expected one installer in dist, found $($setup.Count)" }
+          $hash = (Get-FileHash $setup[0].FullName -Algorithm SHA256).Hash.ToLower()
+          New-Item -ItemType Directory -Force -Path installed | Out-Null
+          & "$PWD\scripts\verify-installed.ps1" -Installer $setup[0].FullName -ExpectedSha256 $hash -Fixture "$PWD\testdata\offline-speech.wav" -OutDir "$PWD\installed"
+          if ($LASTEXITCODE -ne 0) { throw "the installed app failed its check (exit $LASTEXITCODE)" }
+
       # The model download, proved through the app's own core on Windows: a
       # progress line arrives, the file lands where the app looks for it, and
       # Remove gives the space back. This is the half of the 0.1.5 report that
@@ -395,6 +411,7 @@ jobs:
           path: |
             dist/Midad-*-Setup.exe
             dist/midad-*-x64.msi
+            installed/installed-window.png
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')

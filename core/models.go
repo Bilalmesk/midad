@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -67,7 +66,6 @@ func downloadDir() string { return filepath.Join(dataDir(), "models") }
 // actually is on disk rather than how big the catalog says it should be.
 func modelStatus() []map[string]any {
 	out := make([]map[string]any, 0, len(modelOrder))
-	bundledDir := filepath.Join(exeDir(), "models")
 	for _, name := range modelOrder {
 		info := modelCatalog[name]
 		p := modelPath(name)
@@ -88,7 +86,7 @@ func modelStatus() []map[string]any {
 		out = append(out, map[string]any{
 			"name": name, "label": label, "labelAr": labelAr, "file": modelFile(name),
 			"folder": downloadDir(), "path": p, "downloaded": p != "",
-			"bundled": p != "" && strings.HasPrefix(p, bundledDir),
+			"bundled": isBundled(p, exeDir()),
 			"bytes":   bytes, "sizeMb": info.SizeMb,
 			"langs": info.Langs, "note": info.Note, "noteAr": info.NoteAr, "engine": info.Engine,
 		})
@@ -274,11 +272,10 @@ func removeModel(name string) error {
 	if _, ok := modelCatalog[name]; !ok {
 		return errText("unknown model: " + name)
 	}
-	final := filepath.Join(downloadDir(), modelFile(name))
-	bundled := filepath.Join(exeDir(), "models", modelFile(name))
-	if same, _ := filepath.Abs(final); same == bundled {
+	if isBundled(modelPath(name), exeDir()) {
 		return errText("that model came with Midad, so it cannot be removed here")
 	}
+	final := filepath.Join(downloadDir(), modelFile(name))
 	if _, err := os.Stat(final); err != nil {
 		return errText("that model is not downloaded")
 	}

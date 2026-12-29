@@ -184,3 +184,75 @@ func TestLogDoesNotHoldTheFileOpen(t *testing.T) {
 		t.Fatalf("the log folder could not be removed after logging: %v", err)
 	}
 }
+
+// 0.1.6 shipped a 141 MB model the app could not see, because the installer
+// flattened a layout the search assumed. So the search is tested against every
+// shape a model can arrive in: the folder the build makes, beside the exe after
+// a packaging slip, a download, and a file dropped into the data folder.
+func TestTheModelIsFoundWhereverItWasPut(t *testing.T) {
+	shapes := []struct {
+		name  string
+		where func(exe, data string) string
+	}{
+		{"models beside the app, the way the build makes it", func(exe, data string) string {
+			return filepath.Join(exe, "models", "ggml-base.bin")
+		}},
+		{"flattened beside the exe, the way 0.1.6 shipped it", func(exe, data string) string {
+			return filepath.Join(exe, "ggml-base.bin")
+		}},
+		{"downloaded into the user's folder", func(exe, data string) string {
+			return filepath.Join(data, "models", "ggml-base.bin")
+		}},
+		{"dropped straight into the data folder", func(exe, data string) string {
+			return filepath.Join(data, "ggml-base.bin")
+		}},
+	}
+	for _, sh := range shapes {
+		t.Run(sh.name, func(t *testing.T) {
+			exe, data := t.TempDir(), t.TempDir()
+			want := sh.where(exe, data)
+			if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(want, []byte("model"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got := modelPathIn(modelDirsIn(exe, data), "base")
+			if got != want {
+				t.Fatalf("looked in %v and found %q, wanted %q", modelDirsIn(exe, data), got, want)
+			}
+			// A file the installer put there belongs to the app; a download is
+			// the user's to delete, and Remove has to tell them apart.
+			underExe := strings.HasPrefix(want, exe+string(filepath.Separator))
+			if underExe && !isBundled(got, exe) {
+				t.Fatalf("%s came with the app but is not treated as bundled", got)
+			}
+			if !underExe && isBundled(got, exe) {
+				t.Fatalf("%s is a download but is treated as coming with the app", got)
+			}
+		})
+	}
+}
+
+// A download that failed leaves a zero-byte file behind. Treating that as a
+// model is how a transcript comes back empty with no error.
+func TestAZeroByteModelIsNotAModel(t *testing.T) {
+	exe, data := t.TempDir(), t.TempDir()
+	p := filepath.Join(data, "models", "ggml-base.bin")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := modelPathIn(modelDirsIn(exe, data), "base"); got != "" {
+		t.Fatalf("an empty file was taken for a model: %s", got)
+	}
+}
+
+// Nothing anywhere is not an error, it is the needs-model screen.
+func TestNoModelAnywhereIsFoundAsNothing(t *testing.T) {
+	if got := modelPathIn(modelDirsIn(t.TempDir(), t.TempDir()), "base"); got != "" {
+		t.Fatalf("found a model that does not exist: %s", got)
+	}
+}
