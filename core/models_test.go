@@ -145,3 +145,20 @@ func TestHumanSizeReadsAsMegabytes(t *testing.T) {
 		}
 	}
 }
+
+// A log line must not leave the log file held open. On Windows a held handle
+// stops the file and its folder being deleted, which is exactly how this
+// package's tests failed in CI: every assertion passed and the run reddened in
+// TempDir cleanup. A Linux run cannot see that, so the check is written here
+// where Windows runs it.
+func TestLogDoesNotHoldTheFileOpen(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIDAD_DATA_DIR", dir)
+	logf("test", "a line that must not keep the file open")
+	if _, err := os.Stat(filepath.Join(dir, "midad.log")); err != nil {
+		t.Fatalf("the log line was not written: %v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("the log folder could not be removed after logging: %v", err)
+	}
+}

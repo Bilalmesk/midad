@@ -82,6 +82,8 @@ func main() {
 		go handle(req, jobs)
 	}
 	jobs.stop()
+	logf("core", "exit")
+	closeLog()
 }
 
 func handle(req Request, jobs *jobQueue) {

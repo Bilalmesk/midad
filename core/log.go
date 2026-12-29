@@ -17,7 +17,9 @@ import (
 const logMaxBytes = 1 << 20 // 1 MB, then it rotates once and the old one goes
 
 var (
-	logMu   sync.Mutex
+	logMu sync.Mutex
+	// logFile is nil in normal use: each line is opened, written and closed. It
+	// is here so closeLog has something to close if that ever changes.
 	logFile *os.File
 )
 
@@ -28,15 +30,29 @@ func logPath() string { return filepath.Join(dataDir(), "midad.log") }
 func logf(tag, format string, args ...any) {
 	logMu.Lock()
 	defer logMu.Unlock()
-	if logFile == nil {
-		f, err := openLog()
-		if err != nil {
-			return
-		}
-		logFile = f
+	// The file is opened, written and closed for each line rather than held
+	// open. A held handle is a file the user cannot delete while the app runs,
+	// and on Windows it is a file a test cannot clean up either.
+	f, err := openLog()
+	if err != nil {
+		return
 	}
 	line := fmt.Sprintf("%s %-5s %s\n", time.Now().Format("2006-01-02 15:04:05"), tag, fmt.Sprintf(format, args...))
-	logFile.WriteString(line)
+	f.WriteString(line)
+	f.Close()
+}
+
+// closeLog is the exit path's one place to say the log is finished. Nothing is
+// held open between lines, so today it has nothing to close; it exists so a
+// future implementation that batches lines has somewhere to flush, and so the
+// process has one line to call on the way out rather than none.
+func closeLog() {
+	logMu.Lock()
+	defer logMu.Unlock()
+	if logFile != nil {
+		logFile.Close()
+		logFile = nil
+	}
 }
 
 func openLog() (*os.File, error) {
