@@ -77,9 +77,13 @@ jobs:
       - name: The page calls nothing it does not define
         run: python scripts/check-page.py
 
+      # -H=windowsgui: the core is started by the window and never by a person,
+      # and a console-subsystem binary that anything starts without a console
+      # gets one of its own. This closes that door from the binary's side as
+      # well as from the spawn side.
       - name: Core build
         working-directory: core
-        run: go build -trimpath -ldflags "-s -w -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/midad-core.exe .
+        run: go build -trimpath -ldflags "-s -w -H=windowsgui -X main.appVersion=${{ steps.v.outputs.version }}" -o ../dist/app/midad-core.exe .
 
       - name: Shell build
         run: cargo build --release --manifest-path shell/Cargo.toml
@@ -168,28 +172,133 @@ jobs:
       # The artefact must agree with the tag before anything is published: the
       # binary says its own version, the files carry it in their names, and a
       # mismatch fails the build rather than shipping a wrong file name.
+      # The version is read from the binary's own resource, not from what it
+      # prints: the window has no console, so "ask the exe what it is" cannot
+      # mean reading its stdout. Windows reads this resource, Explorer shows it,
+      # and the installer carries it, so this is the same number a person sees.
       - name: The artefact agrees with the tag
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $v = "${{ steps.v.outputs.version }}"
-          $said = (& dist/app/midad-shell.exe --version).Trim()
+          $said = "$((Get-Item dist/app/midad-shell.exe).VersionInfo.ProductVersion)".Trim()
+          if (-not $said) {
+            # Only if the resource is missing: the console is gone, so this is a
+            # fallback for a redirected run, not the primary answer.
+            $said = ((& dist/app/midad-shell.exe --version) -replace '^midad\s+', '').Trim()
+          }
           Write-Host "binary says: $said"
           # A branch build has no tag to agree with, so the file names must agree
           # with the binary that was just built. A tag build must agree with the
           # tag, which is the check that stops a wrong-named installer shipping.
-          if ($v -eq '0.0.0') { $v = ($said -split ' ')[1] }
-          if ($said -ne "midad $v") { throw "the binary says '$said' but the build version is $v" }
+          if ($v -eq '0.0.0') { $v = $said }
+          if (-not $said) { throw "the binary does not carry a version" }
+          if ($said -ne $v) { throw "the binary says '$said' but the build version is $v" }
           foreach ($f in @("dist/Midad-$v-Setup.exe", "dist/midad-$v-x64.msi")) {
             if (-not (Test-Path $f)) { throw "expected $f, and it is not there" }
           }
           $stray = Get-ChildItem dist -Filter 'Midad-*-Setup.exe' | Where-Object { $_.Name -ne "Midad-$v-Setup.exe" }
           if ($stray) { throw "another version's installer is in dist: $($stray.Name)" }
 
-      # The product claim, proved rather than traced: with the network actually
-      # off, the app transcribes a file from start to finish. The test proves the
-      # network is off inside itself, because a firewall rule that silently
-      # failed would otherwise let it pass with the network wide open.
+      # No console window, proved from the binary rather than from the source:
+      # a Windows GUI subsystem program is one Windows never gives a console to,
+      # whatever started it - installer, shortcut, or the exe itself.
+      - name: The app is a Windows program, not a console one
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Get-Subsystem([string]$path) {
+            $fs = [System.IO.File]::OpenRead($path)
+            try {
+              $br = New-Object System.IO.BinaryReader($fs)
+              $fs.Position = 0x3C
+              $peOffset = $br.ReadInt32()
+              $fs.Position = $peOffset + 4 + 20 + 68
+              return $br.ReadUInt16()
+            } finally { $fs.Close() }
+          }
+          # 2 is the Windows GUI subsystem, 3 is console. A console binary is a
+          # black window beside the app, which is what he reported twice.
+          foreach ($exe in @('dist/app/midad-shell.exe', 'dist/app/midad-core.exe')) {
+            $sub = Get-Subsystem $exe
+            Write-Host "$exe subsystem $sub"
+            if ($sub -ne 2) { throw "$exe is a console program (subsystem $sub): Windows opens a console window for it" }
+          }
+
+      # The model download, proved through the app's own core on Windows: a
+      # progress line arrives, the file lands where the app looks for it, and
+      # Remove gives the space back. This is the half of the 0.1.5 report that
+      # was a screen with nothing behind it.
+      - name: A model downloads and is removed through the core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $data = Join-Path $env:TEMP ("midad-models-" + [guid]::NewGuid().ToString('N'))
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = "$PWD\dist\app\midad-core.exe"
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.UseShellExecute = $false
+          $psi.EnvironmentVariables['MIDAD_DATA_DIR'] = $data
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          $proc.StandardInput.WriteLine((ConvertTo-Json @{ id = 1; cmd = 'download-model'; model = 'tiny' } -Compress))
+          $proc.StandardInput.Flush()
+
+          $lines = New-Object System.Collections.Generic.List[string]
+          $sr = $proc.StandardOutput
+          $buf = New-Object char[] 65536
+          $deadline = (Get-Date).AddMinutes(10)
+          $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+          $done = $false
+          while (-not $done -and (Get-Date) -lt $deadline) {
+            if ($readTask.Wait(500)) {
+              $n = $readTask.Result
+              if ($n -eq 0) { break }
+              $chunk = [string]::new($buf, 0, $n)
+              foreach ($line in ($chunk -split "`n")) {
+                if ($line.Trim()) { $lines.Add($line) }
+              }
+              # A queue acknowledgement is also a result with a job in it, so the
+              # wait is for the finished list of models, not for the first result.
+              if ($chunk -match '"event":"result"' -and $chunk -match '"downloaded":') { $done = $true; break }
+              $readTask = $sr.ReadAsync($buf, 0, $buf.Length)
+            }
+          }
+          try { $proc.StandardInput.Close() } catch {}
+          if (-not $proc.HasExited) { $proc.Kill() }
+
+          $progress = @($lines | Where-Object { $_ -match '"stage":"download"' })
+          Write-Host "progress lines: $($progress.Count)"
+          if ($progress.Count -lt 1) { throw "no download progress came back: $($lines -join ' | ')" }
+          $moving = @($progress | Where-Object { $_ -match '"percent":([1-9][0-9]?)' })
+          if ($moving.Count -lt 1) { throw "progress never moved off zero: $($progress -join ' | ')" }
+          if (-not ($lines | Where-Object { $_ -match '"event":"result"' -and $_ -match '"downloaded":' })) {
+            throw "the download never finished: $($lines -join ' | ')"
+          }
+          $model = Join-Path $data 'models\ggml-tiny.bin'
+          if (-not (Test-Path $model)) { throw "the model is not where the app looks for it: $model" }
+          $size = (Get-Item $model).Length
+          Write-Host "downloaded $size bytes to $model"
+          if ($size -lt 60MB) { throw "the model is only $size bytes, which is not a whole model" }
+
+          # Remove gives the space back, through the same core.
+          $psi2 = New-Object System.Diagnostics.ProcessStartInfo
+          $psi2.FileName = "$PWD\dist\app\midad-core.exe"
+          $psi2.RedirectStandardInput = $true
+          $psi2.RedirectStandardOutput = $true
+          $psi2.UseShellExecute = $false
+          $psi2.EnvironmentVariables['MIDAD_DATA_DIR'] = $data
+          $proc2 = [System.Diagnostics.Process]::Start($psi2)
+          $proc2.StandardInput.WriteLine((ConvertTo-Json @{ id = 2; cmd = 'remove-model'; model = 'tiny' } -Compress))
+          $proc2.StandardInput.Flush()
+          Start-Sleep -Seconds 2
+          try { $proc2.StandardInput.Close() } catch {}
+          if (-not $proc2.HasExited) { $proc2.Kill() }
+          if (Test-Path $model) { throw "Remove did not delete the model file" }
+          Write-Host 'the model downloaded, and Remove deleted it'
+          Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+
       # The product claim, proved rather than traced: with the network actually
       # off, a transcription runs from start to finish. The test proves the
       # network is off inside itself, because a firewall rule that silently

@@ -91,10 +91,7 @@ func modelDirs() []string {
 }
 
 func modelPath(name string) string {
-	file := "ggml-" + name + ".bin"
-	if info, ok := modelCatalog[name]; ok && info.File != "" {
-		file = info.File
-	}
+	file := modelFile(name)
 	for _, d := range modelDirs() {
 		p := filepath.Join(d, file)
 		if st, err := os.Stat(p); err == nil && st.Size() > 0 {

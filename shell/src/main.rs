@@ -2,12 +2,21 @@
 // core as a hidden child process. The page is served from inside the binary on
 // a private scheme, so there is no port, no localhost server and no browser.
 
+// The one rule that has been stated most often about this app: no console
+// window, ever, whatever started it. Without this attribute a Rust binary is a
+// console program, and Windows gives it a black window next to the app window -
+// from the installer, from a shortcut, or from the exe itself, because all three
+// are this file. There is no second console build for the command line: the
+// measurements live in the window, where they can be seen.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -19,6 +28,111 @@ const INDEX_HTML: &str = include_str!("../../web/static/index.html");
 const STYLE_CSS: &str = include_str!("../../web/static/style.css");
 const APP_JS: &str = include_str!("../../web/static/app.js");
 
+
+/// The app's own folder: %APPDATA%\Midad on Windows, the same folder the core
+/// uses for transcripts and models, so the log sits next to them.
+fn data_dir() -> PathBuf {
+    if let Ok(v) = std::env::var("MIDAD_DATA_DIR") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    let base = if cfg!(windows) {
+        std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("AppData").join("Roaming"))
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library").join("Application Support")
+    } else {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
+    };
+    base.join("Midad")
+}
+
+fn log_path() -> PathBuf { data_dir().join("midad.log") }
+
+static LOG: OnceLock<Mutex<Option<File>>> = OnceLock::new();
+
+/// log_line writes one line to midad.log, capped at a megabyte: with no console
+/// left, this file is the only place a failure can be read afterwards, and a log
+/// that can grow without limit is a disk filling up quietly.
+fn log_line(tag: &str, message: &str) {
+    let cell = LOG.get_or_init(|| Mutex::new(None));
+    let mut guard = match cell.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if guard.is_none() {
+        let _ = std::fs::create_dir_all(data_dir());
+        let p = log_path();
+        if let Ok(meta) = std::fs::metadata(&p) {
+            if meta.len() > 1 << 20 {
+                let _ = std::fs::rename(&p, p.with_extension("log.1"));
+            }
+        }
+        *guard = OpenOptions::new().create(true).append(true).open(&p).ok();
+    }
+    if let Some(file) = guard.as_mut() {
+        let _ = writeln!(file, "{} {:<5} {}", stamp(), tag, message);
+    }
+}
+
+/// stamp is the local clock in the log's own shape. The standard library has no
+/// date formatting and one timestamp is not worth a dependency.
+fn stamp() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let days = (secs / 86400) as i64;
+    let rem = secs % 86400;
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+/// civil_from_days turns days since 1970 into a date (Howard Hinnant's method,
+/// the usual one, exact for every date this app will ever write).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// spawn_hidden starts a child with no console window. Every child of this app
+/// goes through here: the core, and anything it starts on the user's behalf.
+fn spawn_hidden(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// open_path hands a file to whatever Windows opens it with. The log is the one
+/// path this may be called with, so nothing else can be opened this way.
+fn open_path(path: &std::path::Path) -> std::io::Result<()> {
+    let mut command = if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler").arg(path);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(path);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(path);
+        c
+    };
+    spawn_hidden(&mut command).spawn().map(|_| ())
+}
+
 enum UserEvent {
     Script(String),
     Dropped(Vec<String>),
@@ -29,22 +143,24 @@ enum UserEvent {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
+    // A panic with no console goes nowhere at all, so it goes to the log. This
+    // is the difference between a window that vanishes and a line that says why.
+    std::panic::set_hook(Box::new(|info| {
+        log_line("panic", &format!("{info}"));
+    }));
+
     // The version this build actually carries, asked of the binary rather than
-    // of a file: CI compares it with the tag before a release goes out.
+    // of a file. CI reads it from the exe's version resource, which is what
+    // Windows shows; this flag stays for anyone who redirects it somewhere.
     if std::env::args().any(|a| a == "--version") {
-        println!("midad {VERSION}");
+        let _ = writeln!(std::io::stdout(), "midad {VERSION}");
         return;
     }
-    // `--bench <file>` runs the whole path once and prints where the time went,
-    // so a speed number can be produced on the machine that matters: the user's.
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--bench") {
-        if let Some(path) = args.get(i + 1) {
-            std::process::exit(run_bench_cli(path));
-        }
-        eprintln!("usage: midad-shell.exe --bench <file>");
-        std::process::exit(2);
-    }
+    // There is no `--bench` here any more. It printed a number to a console,
+    // and this binary no longer has one: the same measurement runs in the
+    // window (Settings, "Measure this PC") and can be saved as a file from
+    // there, which is where a person can actually read it.
+    log_line("shell", &format!("start version={VERSION} exe={:?} data={:?}", std::env::current_exe().ok(), data_dir()));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -98,57 +214,6 @@ fn main() {
             _ => {}
         }
     });
-}
-
-/// run_bench_cli asks the core for a benchmark and prints it. The core does the
-/// work; this only carries the answer to the console, because the point of the
-/// flag is a number on the user's own machine, not a window.
-fn run_bench_cli(path: &str) -> i32 {
-    use std::io::{BufRead, BufReader, Write};
-    let mut child = match Command::new(core_path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("the transcription core could not start: {e}");
-            return 1;
-        }
-    };
-    let request = serde_json::json!({ "id": 1, "cmd": "bench", "path": path, "lang": "auto", "model": "base" });
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = writeln!(stdin, "{request}");
-        let _ = stdin.flush();
-    }
-    let mut code = 1;
-    if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let value: serde_json::Value = match serde_json::from_str(&line) {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
-            match value.get("event").and_then(|v| v.as_str()) {
-                Some("ready") => {}
-                Some("result") => {
-                    println!("{}", serde_json::to_string_pretty(&value["result"]).unwrap_or_default());
-                    code = 0;
-                }
-                Some("error") => {
-                    eprintln!("{}", value.get("error").and_then(|v| v.as_str()).unwrap_or("benchmark failed"));
-                    code = 1;
-                }
-                _ => {}
-            }
-            if value.get("event").and_then(|v| v.as_str()) == Some("result") {
-                break;
-            }
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    code
 }
 
 fn build_webview(
@@ -215,6 +280,12 @@ fn build_webview(
                         let _ = open_external(url);
                     }
                 }
+                "open-log" => {
+                    // The one file the window may open: the log it writes.
+                    if let Err(e) = open_path(&log_path()) {
+                        log_line("shell", &format!("open log: {e}"));
+                    }
+                }
                 "window" => {
                     if value.get("action").and_then(|v| v.as_str()) == Some("close") {
                         std::process::exit(0);
@@ -248,13 +319,9 @@ impl Core {
             return;
         }
         let mut command = Command::new(core_path());
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        spawn_hidden(&mut command);
+        log_line("shell", &format!("core start {:?}", core_path()));
         let mut child = match command.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -278,6 +345,18 @@ impl Core {
                     let _ = proxy.send_event(UserEvent::Script(format!(
                         "window.__midad && window.__midad({line});"
                     )));
+                }
+            });
+        }
+        // The core writes its own log too, but a crash or a Go panic goes to
+        // stderr, and stderr used to be thrown away. With no console, this is
+        // the only place that would have shown it.
+        if let Some(stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    if !line.trim().is_empty() {
+                        log_line("core!", &line);
+                    }
                 }
             });
         }
@@ -316,11 +395,18 @@ fn core_path() -> PathBuf {
 }
 
 fn open_external(url: &str) -> std::io::Result<()> {
-    if cfg!(windows) {
-        Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn().map(|_| ())
+    let mut command = if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
     } else if cfg!(target_os = "macos") {
-        Command::new("open").arg(url).spawn().map(|_| ())
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
     } else {
-        Command::new("xdg-open").arg(url).spawn().map(|_| ())
-    }
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    spawn_hidden(&mut command).spawn().map(|_| ())
 }

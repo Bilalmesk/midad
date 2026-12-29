@@ -81,27 +81,17 @@ func ffprobePath() string {
 func whisperPath() string { return toolPath("whisper-cli") }
 
 func envInfo() map[string]any {
-	models := []map[string]any{}
-	for _, name := range modelOrder {
-		p := modelPath(name)
-		models = append(models, map[string]any{
-			"name":       name,
-			"path":       p,
-			"downloaded": p != "",
-			"bundled":    p != "" && strings.HasPrefix(p, filepath.Join(exeDir(), "models")),
-			"sizeMb":     modelCatalog[name].SizeMb,
-			"langs":      modelCatalog[name].Langs,
-			"note":       modelCatalog[name].Note,
-		})
-	}
+	// One list, built in one place: the window draws its rows from this, so a
+	// field the rows need cannot go missing between the two callers.
 	return map[string]any{
 		"cohereEngine": transcribeCLIPath(),
 		"ffmpeg":       ffmpegPath(),
 		"ffprobe":      ffprobePath(),
 		"whisper":      whisperPath(),
 		"threads":      threads(),
-		"models":       models,
+		"models":       modelStatus(),
 		"dataDir":      dataDir(),
+		"logPath":      logPath(),
 		"version":      appVersion,
 	}
 }
@@ -124,8 +114,8 @@ func probe(path string) (Media, error) {
 	if pp == "" {
 		return m, errText("ffprobe is missing from this build")
 	}
-	cmd := exec.Command(pp, "-v", "error", "-print_format", "json",
-		"-show_format", "-show_streams", path)
+	cmd := hide(exec.Command(pp, "-v", "error", "-print_format", "json",
+		"-show_format", "-show_streams", path))
 	raw, err := cmd.Output()
 	if err != nil {
 		return m, fmt.Errorf("cannot read %s: %w", filepath.Base(path), err)
@@ -168,9 +158,9 @@ func extractAudio(ctx context.Context, src, dst string, totalMs float64, onProgr
 	if ff == "" {
 		return errText("ffmpeg is missing from this build")
 	}
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
+	cmd := hide(exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
 		"-i", src, "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000",
-		"-c:a", "pcm_s16le", "-progress", "pipe:1", "-loglevel", "error", dst)
+		"-c:a", "pcm_s16le", "-progress", "pipe:1", "-loglevel", "error", dst))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -234,7 +224,7 @@ func runWhisper(ctx context.Context, wav, model, lang, prefix string, fast bool,
 	if fast {
 		args = append(args, "-bs", "1", "-bo", "1")
 	}
-	cmd := exec.CommandContext(ctx, wp, args...)
+	cmd := hide(exec.CommandContext(ctx, wp, args...))
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return Transcript{}, err
@@ -437,7 +427,7 @@ func detectLanguage(ctx context.Context, wav, name string) (string, float64, err
 	if model == "" {
 		return "", 0, errText("no model is available: download one in Settings")
 	}
-	cmd := exec.CommandContext(ctx, wp, "-m", model, "-f", wav, "-t", strconv.Itoa(threads()), "-dl")
+	cmd := hide(exec.CommandContext(ctx, wp, "-m", model, "-f", wav, "-t", strconv.Itoa(threads()), "-dl"))
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return "", 0, err
@@ -479,10 +469,10 @@ func window(ctx context.Context, src, dst string, startSec, seconds int) error {
 	if ff == "" {
 		return errText("ffmpeg is missing from this build")
 	}
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
+	cmd := hide(exec.CommandContext(ctx, ff, "-hide_banner", "-nostdin", "-y",
 		"-ss", strconv.Itoa(startSec), "-t", strconv.Itoa(seconds), "-i", src,
 		"-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
-		"-loglevel", "error", dst)
+		"-loglevel", "error", dst))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("the audio could not be read: %s", firstLine(strings.TrimSpace(string(out))))
 	}

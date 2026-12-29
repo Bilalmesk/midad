@@ -8,6 +8,15 @@ Rules that are not negotiable:
 
 - No web app, no localhost, no browser window, no console window. The page is
   served from inside the binary on the private `midad://` scheme.
+- **No console, from any launch path.** Both executables are built as Windows
+  programs, not console programs, and every child process - the core, ffmpeg,
+  ffprobe, whisper-cli, transcribe-cli - is started with `CREATE_NO_WINDOW`.
+  CI reads the subsystem out of both exes rather than trusting the source,
+  because a console window is the one thing this app may never show.
+- **With no console, the log is the only place a failure is visible.** The
+  shell and the core both write `%AppData%\Midad\midad.log`, capped at a
+  megabyte and rotated once, and Settings opens it. Anything worth knowing after
+  the fact goes there instead of to a stream nobody can see.
 - No fake data in the interface, and no screenshot in the README that the app
   did not actually produce.
 - Commits are Bilal Meskine / Bilalmesk, with no AI or tool branding anywhere.

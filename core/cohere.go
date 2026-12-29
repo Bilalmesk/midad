@@ -46,7 +46,7 @@ func runCohere(ctx context.Context, wav, lang, model string, onProgress func(per
 		args = append(args, "-l", lang)
 	}
 	args = append(args, wav)
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := hide(exec.CommandContext(ctx, bin, args...))
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return Transcript{}, err

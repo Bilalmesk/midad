@@ -25,6 +25,9 @@
     <button class="rail-btn" data-view="library" id="rail-library">
       <span class="rail-icon">☰</span><span data-i18n="library">Library</span>
     </button>
+    <button class="rail-btn" data-view="models" id="rail-models">
+      <span class="rail-icon">⤓</span><span data-i18n="modelsTab">Models</span>
+    </button>
     <div class="rail-spacer"></div>
   </aside>
 
@@ -128,6 +131,15 @@
       </div>
     </div>
 
+    <div class="view" id="view-models" hidden>
+      <div class="models-head">
+        <h2 data-i18n="modelsTitle">Models</h2>
+        <p class="hint" data-i18n="modelsIntro">A model is downloaded once and then works offline forever. Nothing is uploaded, and nothing is fetched while a file is being transcribed.</p>
+      </div>
+      <ul class="models" id="model-list"></ul>
+      <p class="hint" id="models-foot"></p>
+    </div>
+
     <div class="view" id="view-library" hidden>
       <div class="library-head"><h2 data-i18n="library">Library</h2></div>
       <ul class="library" id="library-list"></ul>
@@ -144,9 +156,11 @@
     </div>
     <div class="sheet-body">
       <section>
-        <h3 data-i18n="models">Models</h3>
-        <p class="hint" data-i18n="modelsHint">Transcription runs on this machine. A bigger model is slower and more accurate.</p>
-        <ul class="models" id="model-list"></ul>
+        <h3 data-i18n="logTitle">Log</h3>
+        <p class="hint" data-i18n="logHint">If something goes wrong, this file says what the app was doing.</p>
+        <div class="row">
+          <button class="ghost" id="btn-log" data-i18n="openLog">Open the log</button>
+        </div>
       </section>
       <section>
         <h3 data-i18n="subtitles">Subtitles</h3>

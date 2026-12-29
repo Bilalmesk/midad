@@ -197,25 +197,51 @@ The installer is unsigned, so Windows shows an unknown-publisher warning.
 | `cohere-nano` | 528 MB | **Arabic.** Downloaded the first time an Arabic file is transcribed |
 | `medium` | 1.5 GB | best quality, slow on an older machine |
 
-`base` ships inside the installer. The others download from inside the app,
-with the size shown before anything starts. Arabic asks for `cohere-nano` once,
-before transcribing, rather than producing a transcript that mangles the
-language.
+`base` ships inside the installer. The others are downloaded from the Models
+tab, where each one shows its size, a real byte count while it downloads, a stop
+button, and Remove to give the space back. A download that stops part-way
+continues from where it stopped instead of starting the 528 MB again.
+
+Arabic asks for `cohere-nano` once, before transcribing, rather than producing a
+transcript that mangles the language. That request now comes with the download
+in it: the screen says what is missing and how big it is, downloads it with a
+progress bar, and carries on with the file when it lands.
+
+![The Models tab: every model, what it is for, its size, and one button per row](docs/screenshot-models.png)
+
+*The Models tab. Downloaded rows can be removed to free the space; the bundled
+model is marked as part of the app. Rendered from the app's own page, CSS and
+script.*
+
+## When something goes wrong
+
+Midad opens no console window, from the installer, a shortcut or the exe itself,
+so there is nowhere for a message to scroll past. The app keeps a log instead, at
+`%AppData%\Midad\midad.log`, capped at a megabyte and rotated once. Settings has
+a button that opens it, and it holds the start-up line, every command, and what
+each child process said when it failed.
 
 ## How it is built
 
 - Go core (`core/`): ffmpeg extraction, whisper.cpp, subtitle layout, the queue.
 - Rust shell (`shell/`): a frameless window with WebView2, no browser and no
-  localhost. The page is served from inside the binary on a private scheme.
+  localhost, and no console. The page is served from inside the binary on a
+  private scheme.
 - Vanilla HTML, CSS and JS in `web/static`, no framework and no build step.
 - WiX 4 installer (`packaging/`): one obvious `Midad-<version>-Setup.exe`, with
   the MSI beside it.
 
 Midad has no account and calls no service: whisper.cpp, the Arabic engine and
 ffmpeg run as local processes on local files. Models come from Hugging Face,
-public files with no account, and only when you press Download in Settings; the
-small model ships inside the installer so a fresh copy transcribes with nothing
-fetched.
+public files with no account, and only when you press Download in the Models
+tab; the base model ships inside the installer so a fresh copy transcribes with
+nothing fetched.
+
+Every child process - the core, ffmpeg, ffprobe, whisper-cli, transcribe-cli - is
+started with no console window, and both binaries are built as Windows programs
+rather than console programs. CI checks the subsystem of both executables rather
+than trusting the source, because a console window is the one thing this app is
+never allowed to show.
 
 ## Build
 

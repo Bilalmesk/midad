@@ -198,7 +198,7 @@ func (q *jobQueue) snapshot() []map[string]any {
 	for _, id := range q.order {
 		j := q.jobs[id]
 		j.mu.Lock()
-		out = append(out, map[string]any{"id": j.ID, "kind": j.Kind, "state": j.state,
+		out = append(out, map[string]any{"id": j.ID, "kind": j.Kind, "model": j.Req.Model, "state": j.state,
 			"percent": j.percent, "stage": j.stage, "error": j.err})
 		j.mu.Unlock()
 	}
@@ -238,6 +238,7 @@ func (q *jobQueue) run(job *Job) {
 
 func (q *jobQueue) runTranscribe(ctx context.Context, job *Job) {
 	req := job.Req
+	logf("job", "%s transcribe %s lang=%s model=%s", job.ID, filepath.Base(req.Path), req.Lang, req.Model)
 	job.set("probe", 1, "reading the file")
 	media, err := probe(req.Path)
 	if err != nil {
@@ -427,6 +428,7 @@ func whisperFallbackModel() string {
 
 func (q *jobQueue) runModel(ctx context.Context, job *Job) {
 	name := job.Req.Model
+	logf("job", "%s download %s", job.ID, name)
 	job.set("download", 0, "downloading the "+name+" model")
 	err := downloadModel(ctx, name, func(p int, detail string) {
 		job.set("download", p, detail)

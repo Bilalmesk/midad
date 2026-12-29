@@ -22,6 +22,16 @@ const I18N = {
     extract: "Extracting the audio", load: "Loading the model", transcribe: "Transcribing",
     save: "Saving", download: "Downloading", probe: "Reading the file",
     detect: "Detecting the language",
+    modelsTab: "Models", modelsTitle: "Models",
+    modelsIntro: "A model is downloaded once and then works offline forever. Nothing is uploaded, and nothing is fetched while a file is being transcribed.",
+    modelsFoot: "Downloaded models live in your own folder. You never need to open it.",
+    downloadBtn: "Download", downloading: "Downloading", ready: "Ready",
+    included: "Included with Midad", remove: "Remove", retry: "Try again",
+    resume: "Continue", stopped: "Stopped", chooseAnother: "Choose another model",
+    notDownloaded: "not downloaded", spaceUsed: "downloaded",
+    logTitle: "Log", logHint: "If something goes wrong, this file says what the app was doing.",
+    openLog: "Open the log", modelNeeded: "This model is not on this computer yet.",
+    downloadThen: "Download it and continue", cancelling: "Stopping",
   },
   ar: {
     newFile: "ملف جديد", library: "المكتبة", dropTitle: "أفلت ملف فيديو أو صوت",
@@ -39,12 +49,31 @@ const I18N = {
     extract: "استخراج الصوت", load: "تحميل النموذج", transcribe: "جارٍ التفريغ",
     save: "الحفظ", download: "التحميل", probe: "قراءة الملف",
     detect: "التعرّف على اللغة",
+    modelsTab: "النماذج", modelsTitle: "النماذج",
+    modelsIntro: "يُنزَّل النموذج مرة واحدة ثم يعمل دون إنترنت. لا يُرفع شيء، ولا يُنزَّل شيء أثناء التفريغ.",
+    modelsFoot: "النماذج المنزَّلة في مجلدك الخاص. لا حاجة لفتحه أبداً.",
+    downloadBtn: "تنزيل", downloading: "جارٍ التنزيل", ready: "جاهز",
+    included: "مرفق مع مداد", remove: "إزالة", retry: "أعد المحاولة",
+    resume: "متابعة", stopped: "توقّف", chooseAnother: "اختر نموذجاً آخر",
+    notDownloaded: "غير منزَّل", spaceUsed: "منزَّل",
+    logTitle: "السجل", logHint: "إن حدث خطأ، يبيّن هذا الملف ما كان التطبيق يفعله.",
+    openLog: "افتح السجل", modelNeeded: "هذا النموذج غير موجود على هذا الجهاز بعد.",
+    downloadThen: "نزّله ثم تابع", cancelling: "جارٍ الإيقاف",
   },
 };
 
 const state = {
   lang: "auto", model: "base", chars: 42, rtl: true, ui: "en", fast: false,
   env: null, job: null, transcript: null, startedAt: 0,
+  models: [],
+  // One entry per model being downloaded, keyed by name: { job, percent, detail,
+  // error, stopping }. Kept in the page rather than read back from the core on
+  // every repaint, so closing the settings sheet does not lose the progress.
+  downloads: {},
+  // A file waiting for the model it needs. Set when the download starts, used
+  // when it finishes: that is the "download it and carry on" path that 0.1.5
+  // promised on the screen and never wired.
+  afterDownload: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -115,18 +144,111 @@ function syncModelForLanguage() {
   if (hint) hint.hidden = true;
 }
 
-// showNeedsModel is what a missing model looks like: the file it wanted and the
-// folder it goes in. There is no download button because nothing here fetches
-// anything.
+// el is the three lines of DOM building this page does over and over.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function mb(bytes) {
+  if (!bytes) return "0 MB";
+  if (bytes >= 1 << 30) return `${(bytes / (1 << 30)).toFixed(1)} GB`;
+  return `${Math.round(bytes / (1 << 20))} MB`;
+}
+
+function modelByName(name) {
+  return state.models.find((m) => m.name === name) || null;
+}
+
+// The catalog carries its words in both languages, so an Arabic window is not
+// an English list with an Arabic heading.
+function modelLabel(m) {
+  if (!m) return "";
+  return (state.ui === "ar" && m.labelAr) || m.label || m.name;
+}
+
+function modelNote(m) {
+  if (!m) return "";
+  return (state.ui === "ar" && m.noteAr) || m.note || "";
+}
+
+function modelOfJob(job) {
+  for (const name of Object.keys(state.downloads)) {
+    if (state.downloads[name].job === job) return name;
+  }
+  return "";
+}
+
+// showNeedsModel is the screen a person gets when the model they need is not on
+// this computer. In 0.1.5 it said "download it in Settings" and gave them
+// nothing to press, which is the dead end he reported. It now carries the
+// download, and it carries on with the file when the download finishes.
 function showNeedsModel(info) {
-  const file = info.file || "ggml-" + (info.model || "base") + ".bin";
-  const folder = info.folder || "the models folder";
+  const name = info.model || "base";
+  const m = modelByName(name) || { label: name, sizeMb: info.sizeMb || 0 };
+  const label = modelLabel(m);
   showView("job");
-  $("job-name").textContent = file;
-  $("job-stage").textContent = "This model is not on this computer";
+  $("job-name").textContent = `${label} · ${m.sizeMb} MB`;
+  $("job-stage").textContent = t("modelNeeded");
   $("job-percent").textContent = "";
-  $("job-detail").textContent = `${file} is not on this computer yet. Download it in Settings, or put it in ${folder}.`;
+  $("job-detail").textContent = `${label} is ${m.sizeMb} MB and is downloaded once, then works offline.`;
   $("bar-fill").style.width = "0%";
+  // Nothing is running yet, so there is nothing to cancel: the only choices are
+  // the download and another model.
+  $("btn-cancel").hidden = true;
+  const choice = $("job-choice");
+  choice.hidden = false;
+  choice.innerHTML = "";
+  const get = el("button", "primary", `${t("downloadBtn")} · ${m.sizeMb} MB`);
+  get.onclick = () => {
+    choice.hidden = true;
+    $("job-stage").textContent = t("downloading");
+    state.watchDownload = name;
+    downloadModel(name, { then: { path: state.lastPath || info.path, lang: info.lang || state.lang } });
+  };
+  const other = el("button", "ghost", t("chooseAnother"));
+  other.onclick = () => { showView("models"); send({ id: ++nextId, cmd: "env" }); };
+  choice.append(get, other);
+}
+
+// showDownloadPrompt is the dropdown's version of the same thing: a model that
+// is not here yet gets one line and one button rather than failing later.
+function showDownloadPrompt(name) {
+  const hint = $("model-hint");
+  const m = modelByName(name);
+  if (!hint || !m) return;
+  hint.hidden = false;
+  hint.innerHTML = "";
+  const label = modelLabel(m);
+  hint.append(el("span", "", `${label} is ${m.sizeMb} MB and is not on this computer yet. `));
+  const get = el("button", "link", t("downloadBtn"));
+  get.onclick = () => {
+    hint.hidden = true;
+    state.watchDownload = name;
+    downloadModel(name, {});
+  };
+  hint.append(get);
+}
+
+// downloadModel starts a download and keeps its progress in the page, so the
+// row can show a bar instead of the word "Downloading" with nothing behind it.
+function downloadModel(name, opts) {
+  const m = modelByName(name);
+  state.downloads[name] = { percent: 0, detail: "", error: "", stopping: false };
+  if (opts && opts.then) state.afterDownload = { ...opts.then, model: name };
+  const id = ++nextId;
+  pending.set(id, { kind: "model", model: name });
+  send({ id, cmd: "download-model", model: name });
+  renderModels();
+  const label = m ? modelLabel(m) : name;
+  if (state.watchDownload === name) {
+    $("job-name").textContent = `${label} · ${m ? m.sizeMb : ""} MB`;
+    $("job-stage").textContent = t("downloading");
+  } else {
+    toast(`${t("downloading")}: ${label}`);
+  }
 }
 
 function showLangHint() {
@@ -161,20 +283,18 @@ function onEnv(env) {
   state.env = env;
   const select = $("sel-model");
   const models = env.models || [];
+  state.models = models;
   select.innerHTML = "";
   for (const m of models) {
     // The Arabic engine is not a whisper model and does not belong in the
     // model choice; it gets its own entry below.
-    if (!m.downloaded || m.name === "cohere-nano") continue;
+    if (m.name === "cohere-nano") continue;
     const opt = document.createElement("option");
     opt.value = m.name;
-    opt.textContent = `${m.name} · ${m.sizeMb} MB`;
-    select.appendChild(opt);
-  }
-  if (!select.options.length) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "No model yet";
+    // Every model is listed, downloaded or not: a list that hides what is
+    // missing is a list a person cannot get anything from. A model that is not
+    // here says so, and choosing it offers the download.
+    opt.textContent = `${m.label || m.name} · ${m.sizeMb} MB${m.downloaded ? "" : " · " + t("notDownloaded")}`;
     select.appendChild(opt);
   }
   // The Arabic engine is not a whisper model and is not chosen by the model
@@ -185,7 +305,7 @@ function onEnv(env) {
   arOpt.value = "cohere-nano";
   arOpt.textContent = cohere && cohere.downloaded
     ? `Arabic engine · ${cohere.sizeMb} MB`
-    : "Arabic engine · file missing";
+    : "Arabic engine · " + t("notDownloaded");
   select.appendChild(arOpt);
   if (models.some((m) => m.name === state.model && m.downloaded)) select.value = state.model;
   else if (select.options.length) state.model = select.value;
@@ -196,44 +316,94 @@ function onEnv(env) {
   $("drop-hint").textContent = missing.length
     ? `This build is missing ${missing.join(" and ")}, so it cannot transcribe. Reinstall Midad.`
     : "";
-  renderModels(models);
+  renderModels();
 }
 
-function renderModels(models) {
+// renderModels draws one row per model, in one place, from what the core last
+// said plus what the page knows about downloads in flight.
+function renderModels() {
   const list = $("model-list");
+  if (!list) return;
   list.innerHTML = "";
-  for (const m of models) {
-    const li = document.createElement("li");
-    const left = document.createElement("div");
-    const name = document.createElement("div");
-    name.className = "m-name";
-    name.textContent = `${m.name} · ${m.sizeMb} MB`;
-    const note = document.createElement("div");
-    note.className = "m-note";
-    note.textContent = `${m.note || ""}${m.engine === "cohere" ? " (Arabic engine)" : ""}`;
-    left.append(name, note);
-    // A missing model can be downloaded, and the row also says which file it is
-    // and where it goes, so a copy that arrives by hand is not a mystery.
-    const btn = document.createElement("button");
-    btn.className = "ghost";
-    if (m.downloaded) {
-      btn.textContent = "Ready";
-      btn.disabled = true;
-    } else {
-      btn.textContent = "Download";
-      btn.onclick = () => {
-        btn.disabled = true;
-        btn.textContent = "Downloading…";
-        send({ id: ++nextId, cmd: "download-model", model: m.name });
-      };
-      const where = document.createElement("div");
-      where.className = "m-note";
-      where.textContent = `${m.file || "ggml-" + m.name + ".bin"} goes in ${m.folder || "the models folder"}`;
-      left.append(where);
-    }
-    li.append(left, btn);
-    list.appendChild(li);
+  let used = 0;
+  for (const m of state.models) {
+    if (m.downloaded) used += m.bytes || 0;
+    list.appendChild(modelRow(m));
   }
+  const foot = $("models-foot");
+  if (foot) {
+    foot.innerHTML = "";
+    if (used > 0) {
+      // Isolated from the sentence around it: without this the number jumps to
+      // the other end of the line in the Arabic window.
+      foot.append(el("bdi", "", `${mb(used)} ${t("spaceUsed")}`), el("span", "", " · "));
+    }
+    foot.append(el("span", "", t("modelsFoot")));
+  }
+}
+
+function modelRow(m) {
+  const li = el("li", "model-row");
+  const left = el("div", "m-main");
+  const name = el("div", "m-name");
+  // The size is isolated: in the Arabic window "528 MB" otherwise puts its
+  // number on the wrong side of the words.
+  name.append(el("span", "", modelLabel(m)), el("span", "", " · "), el("bdi", "", `${m.sizeMb} MB`));
+  left.append(name, el("div", "m-note", modelNote(m)));
+
+  const dl = state.downloads[m.name];
+  if (dl && !dl.error) {
+    // A download is drawn under the name rather than beside it: the bar needs
+    // the width, and it is the thing being watched.
+    const bar = el("div", "bar m-bar");
+    const fill = el("div", "bar-fill");
+    fill.style.width = `${dl.percent || 0}%`;
+    bar.appendChild(fill);
+    const meta = el("div", "m-dl");
+    const line = el("span", "m-note", `${dl.percent || 0}%${dl.detail ? " · " + dl.detail : ""}`);
+    const stop = el("button", "ghost", dl.stopping ? t("cancelling") : t("cancel"));
+    stop.disabled = !!dl.stopping;
+    stop.onclick = () => {
+      if (!dl.job) return;
+      dl.stopping = true;
+      send({ cmd: "cancel", jobId: dl.job });
+      renderModels();
+    };
+    meta.append(line, stop);
+    left.append(bar, meta);
+    li.appendChild(left);
+    return li;
+  }
+
+  const side = el("div", "m-side");
+  if (dl && dl.error) {
+    side.append(
+      el("div", "m-note err", dl.error),
+      modelButton(t("retry"), () => downloadModel(m.name, {})),
+    );
+  } else if (m.downloaded) {
+    side.append(el("div", "m-chip", m.bundled ? t("included") : `${t("ready")} · ${mb(m.bytes)}`));
+    // Only a model that was downloaded can be removed: the bundled one belongs
+    // to the installer, and deleting it would make an upgrade look broken.
+    if (!m.bundled) {
+      side.append(modelButton(t("remove"), () => {
+        if (!confirm(`${t("remove")} ${modelLabel(m)} (${m.sizeMb} MB)?`)) return;
+        const id = ++nextId;
+        pending.set(id, { kind: "remove" });
+        send({ id, cmd: "remove-model", model: m.name });
+      }));
+    }
+  } else {
+    side.append(modelButton(t("downloadBtn"), () => downloadModel(m.name, {})));
+  }
+  li.append(left, side);
+  return li;
+}
+
+function modelButton(label, onclick) {
+  const b = el("button", "ghost", label);
+  b.onclick = onclick;
+  return b;
 }
 
 let nextId = 1;
@@ -241,6 +411,8 @@ const pending = new Map();
 
 function startTranscribe(path, lang, model) {
   const name = path.split(/[\\/]/).pop();
+  $("btn-cancel").hidden = false;
+  $("job-choice").hidden = true;
   state.lastPath = path;
   rememberLanguage(path, lang || state.lang);
   showView("job");
@@ -353,6 +525,25 @@ function detailText(detail) {
 }
 
 function onProgress(ev) {
+  // A download reports on its own row, and on the job card when the job card is
+  // what started it, so progress is visible wherever the person is standing.
+  if (ev.stage === "download" && ev.job) {
+    const name = modelOfJob(ev.job);
+    if (name) {
+      const dl = state.downloads[name];
+      dl.percent = ev.percent || 0;
+      dl.detail = ev.detail || "";
+      renderModels();
+      if (state.watchDownload === name) {
+        const m = modelByName(name);
+        $("job-stage").textContent = `${t("downloading")} ${m ? modelLabel(m) : name}`;
+        $("job-percent").textContent = `${dl.percent}%`;
+        $("bar-fill").style.width = `${dl.percent}%`;
+        $("job-detail").textContent = dl.detail;
+      }
+      return;
+    }
+  }
   if (!state.job || ev.job) state.job = ev.job;
   const label = t(ev.stage) || ev.stage;
   $("job-stage").textContent = label;
@@ -372,7 +563,20 @@ function onResult(ev) {
       showView("transcript");
       send({ id: ++nextId, cmd: "transcripts" });
     } else if (Array.isArray(result)) {
+      // A download finished. The row becomes Ready, and a file that was waiting
+      // for this model is transcribed now instead of asking him to start over.
+      const name = modelOfJob(ev.job) || (state.afterDownload && state.afterDownload.model) || "";
+      if (name) delete state.downloads[name];
       onEnv({ ...(state.env || {}), models: result });
+      const m = name ? modelByName(name) : null;
+      if (name) toast(`${m ? modelLabel(m) : name} ${t("ready")}`);
+      if (name && state.afterDownload && state.afterDownload.model === name) {
+        const next = state.afterDownload;
+        state.afterDownload = null;
+        state.watchDownload = null;
+        if (next.path) startTranscribe(next.path, next.lang, name);
+      }
+      renderModels();
     }
     state.job = null;
     return;
@@ -381,30 +585,48 @@ function onResult(ev) {
   pending.delete(ev.id);
   if (!entry) return;
   const r = ev.result || {};
-  if (entry.kind === "export") {
+  if (entry.kind === "model" && r.job) {
+    // The core answers with the job it queued; keeping it is what lets a
+    // progress line find the row it belongs to.
+    const dl = state.downloads[entry.model];
+    if (dl) {
+      dl.job = r.job;
+      renderModels();
+    }
+  } else if (entry.kind === "export") {
     if (r.files && r.files.length) toast(`Saved ${r.files.map((f) => f.split(/[\\/]/).pop()).join(", ")}`);
+  } else if (Array.isArray(r)) {
+    if (entry.kind === "jobs") {
+      renderQueue(r);
+    } else {
+      // remove-model answers with the whole list, so the row disappears with
+      // the file rather than after the next restart.
+      onEnv({ ...(state.env || {}), models: r });
+    }
   } else if (r.transcripts) {
     renderLibrary(r.transcripts);
   } else if (r.realTime !== undefined) {
     showBench(r);
   } else if (r.path && entry.kind === "save-report") {
     toast(`Saved ${r.path}`);
-  } else if (r.models) {
-    onEnv({ ...(state.env || {}), models: r.models });
-    if (entry.kind === "model-then-transcribe" && state.pendingPath) {
-      const path = state.pendingPath;
-      const model = state.pendingModel;
-      state.pendingPath = null;
-      state.pendingModel = null;
-      // Arabic runs on the Cohere model it just downloaded; whisper is only the
-      // fallback, so nothing here names a whisper model.
-      startTranscribe(path, state.pendingLang || "ar", model);
-    }
   }
 }
 
 function onError(ev) {
   if (ev.job) {
+    const name = modelOfJob(ev.job);
+    if (name) {
+      // A stopped download keeps its .part file, so "Try again" continues
+      // instead of paying for the whole model twice.
+      const dl = state.downloads[name] || {};
+      dl.error = ev.error || "stopped";
+      state.downloads[name] = dl;
+      state.watchDownload = null;
+      state.afterDownload = null;
+      renderModels();
+      toast(`${t("stopped")}: ${dl.error}`, true);
+      return;
+    }
     $("job-stage").textContent = "Stopped";
     $("job-detail").textContent = ev.error || "";
     state.job = null;
@@ -498,7 +720,22 @@ function renderLibrary(list) {
 
 function renderQueue(jobs) {
   if (!Array.isArray(jobs)) return;
-  const waiting = jobs.filter((j) => j.state === "queued");
+  // A download that was already running when this screen opened is picked up
+  // here, so its row shows the bar rather than offering to start it again.
+  for (const j of jobs) {
+    if (j.kind !== "model" || !j.model) continue;
+    const dl = state.downloads[j.model];
+    if (!dl) {
+      state.downloads[j.model] = {
+        job: j.id, percent: j.percent || 0, detail: "",
+        error: j.state === "failed" ? (j.error || t("stopped")) : "", stopping: false,
+      };
+    } else if (!dl.job) {
+      dl.job = j.id;
+    }
+  }
+  renderModels();
+  const waiting = jobs.filter((j) => j.state === "queued" && j.kind !== "model");
   const box = $("queue");
   box.hidden = waiting.length === 0;
   const ul = $("queue-list");
@@ -511,7 +748,7 @@ function renderQueue(jobs) {
 }
 
 function showView(name) {
-  for (const v of ["new", "job", "transcript", "library"]) {
+  for (const v of ["new", "job", "transcript", "library", "models"]) {
     $(`view-${v}`).hidden = v !== name;
   }
   document.querySelectorAll(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
@@ -581,6 +818,9 @@ function applyUiLanguage() {
     const key = el.dataset.i18n;
     if (I18N[state.ui][key]) el.textContent = I18N[state.ui][key];
   });
+  // The model rows are built in the interface language, so switching it has to
+  // redraw them rather than leave a list in the language it was built in.
+  renderModels();
 }
 
 function wire() {
@@ -595,6 +835,15 @@ function wire() {
   document.querySelectorAll(".rail-btn").forEach((b) => {
     b.onclick = () => {
       if (b.dataset.view === "library") send({ id: ++nextId, cmd: "transcripts" });
+      // Opening Models asks the core twice: what is on disk, and what is
+      // already downloading, so a download started a minute ago is not offered
+      // again as if nothing had happened.
+      if (b.dataset.view === "models") {
+        send({ id: ++nextId, cmd: "env" });
+        const id = ++nextId;
+        pending.set(id, { kind: "jobs" });
+        send({ id, cmd: "jobs" });
+      }
       showView(b.dataset.view);
     };
   });
@@ -665,6 +914,9 @@ function wire() {
   $("chk-fast").checked = state.fast;
 
   $("btn-source").onclick = () => send({ cmd: "open-url", url: "https://github.com/Bilalmesk/midad" });
+  // With no console there is nowhere for a diagnostic to appear, so the file
+  // that holds them has to be one press away.
+  $("btn-log").onclick = () => send({ cmd: "open-log" });
 
   send({ id: ++nextId, cmd: "env" });
 }

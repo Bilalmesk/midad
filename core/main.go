@@ -60,7 +60,9 @@ func emit(r Response) {
 }
 
 func main() {
+	logf("core", "start version=%s exe=%s data=%s", appVersion, exeDir(), dataDir())
 	if err := os.MkdirAll(transcriptsDir(), 0o755); err != nil {
+		logf("core", "transcript folder: %v", err)
 		emit(Response{Event: "error", Error: err.Error()})
 	}
 	jobs := newJobQueue()
@@ -83,6 +85,7 @@ func main() {
 }
 
 func handle(req Request, jobs *jobQueue) {
+	logf("cmd", "id=%d %s", req.ID, req.Cmd)
 	reply := func(result any) { emit(Response{ID: req.ID, Event: "result", Result: result}) }
 	fail := func(err error) { emit(Response{ID: req.ID, Event: "error", Error: err.Error()}) }
 
@@ -214,6 +217,13 @@ func handle(req Request, jobs *jobQueue) {
 			return
 		}
 		reply(map[string]any{"job": job.ID, "queued": jobs.positionOf(job.ID)})
+
+	case "remove-model":
+		if err := removeModel(req.Model); err != nil {
+			fail(err)
+			return
+		}
+		reply(modelStatus())
 
 	case "quit":
 		emit(Response{ID: req.ID, Event: "quit"})
