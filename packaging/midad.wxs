@@ -19,7 +19,15 @@
     <WixVariable Id="WixUILicenseRtf" Value="packaging\license.rtf" />
 
     <StandardDirectory Id="LocalAppDataFolder">
-      <Directory Id="INSTALLFOLDER" Name="Midad" />
+      <Directory Id="INSTALLFOLDER" Name="Midad">
+        <!-- The app looks for its tools in tools\ and its bundled model in
+             models\, which is how the build lays them out in dist\app and how
+             every test runs them. Flattening them into the install folder
+             installs a 141 MB model the app never finds, which is exactly what
+             0.1.6 did. -->
+        <Directory Id="ToolsDir" Name="tools" />
+        <Directory Id="ModelsDir" Name="models" />
+      </Directory>
     </StandardDirectory>
 
     <StandardDirectory Id="ProgramMenuFolder">
@@ -72,7 +80,7 @@
 
     <!-- ffmpeg and whisper-cli are what actually read the file and the speech;
          the app has no other engine and calls no service to transcribe. -->
-    <ComponentGroup Id="Tools" Directory="INSTALLFOLDER">
+    <ComponentGroup Id="Tools" Directory="ToolsDir">
       <Component Id="MidadFFmpeg">
         <File Id="MidadFFmpegFile" Source="dist\app\tools\ffmpeg.exe" KeyPath="yes" />
       </Component>
@@ -84,7 +92,7 @@
       </Component>
     </ComponentGroup>
 
-    <ComponentGroup Id="Models" Directory="INSTALLFOLDER">
+    <ComponentGroup Id="Models" Directory="ModelsDir">
       <Component Id="MidadModelBase">
         <File Id="MidadBaseModel" Source="dist\app\models\ggml-base.bin" KeyPath="yes" />
       </Component>
