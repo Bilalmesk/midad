@@ -437,13 +437,17 @@ jobs:
             Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Out-Null
           }
 
+      # Always: when the install gate fails, the diagnosis is in these files, not
+      # in whatever sentence the check managed to build.
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: midad-windows
           path: |
             dist/Midad-*-Setup.exe
             dist/midad-*-x64.msi
-            installed/installed-window.png
+            installed/
+            installed-upgrade/
             installed-upgrade/upgrade-*.png
 
       - name: Release

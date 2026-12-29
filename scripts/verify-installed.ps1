@@ -93,7 +93,7 @@ Write-Host "installer exit code $($p.ExitCode)"
 if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "the installer failed with $($p.ExitCode)" }
 $dir = Join-Path $env:LOCALAPPDATA 'Midad'
 if (-not (Test-Path (Join-Path $dir 'midad-shell.exe'))) { throw "nothing was installed into $dir" }
-Get-ChildItem -Recurse $dir | ForEach-Object { "$($_.FullName.Substring($dir.Length)) $($_.Length)" } | Sort-Object
+Get-ChildItem -Recurse $dir | ForEach-Object { "$($_.FullName.Substring($dir.Length)) $($_.Length)" } | Sort-Object | Tee-Object -FilePath (Join-Path $OutDir 'installed-files.txt')
 
 # ------------------------------------------------------------ what Windows sees
 Step 'the installed programs are Windows programs'
@@ -274,6 +274,16 @@ try { $core.StandardInput.Close() } catch {}
 $out = $sb.ToString()
 $err = ''
 if ($errTask.Wait(5000)) { $err = $errTask.Result }
+# Everything a diagnosis could need, on disk, before any check decides whether
+# it passed. A check that has to embed its own diagnosis is a check that will
+# eventually be wrong about it.
+Set-Content -Path (Join-Path $OutDir 'core-stdout.txt') -Value $out
+Set-Content -Path (Join-Path $OutDir 'core-stderr.txt') -Value $err
+$appLog = Join-Path $env:APPDATA 'Midad\midad.log'
+if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'app-log.txt') -Force }
+# Whatever the core wrote next to the fixture or in its transcript folder.
+Get-ChildItem -Path $env:APPDATA\Midad -Recurse -Include *.json,*.srt,*.vtt,*.wav -ErrorAction SilentlyContinue |
+  ForEach-Object { "$($_.FullName) $($_.Length)" } | Set-Content -Path (Join-Path $OutDir 'transcript-files.txt')
 Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
 if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
 # The core answers in JSON lines. Read them as events rather than trusting one

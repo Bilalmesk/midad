@@ -46,7 +46,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: installed-${{ inputs.tag }}
-          path: installed/installed-window.png
+          path: installed/
           if-no-files-found: warn
 
       - name: The app's own log
