@@ -40,6 +40,25 @@ Write-Host "$(Split-Path $Installer -Leaf): $((Get-Item $Installer).Length) byte
 $upgrading = [bool]$UpgradeFromInstaller
 if ($upgrading) {
   Step 'the release he already has'
+  # The fresh-install check runs first in the same job and leaves 0.1.7 on the
+  # machine; MSI refuses to put an older product over a newer one and answers
+  # 1638. Clear the machine so this is the state a person is actually in: the
+  # previous release, and nothing else.
+  $installed = @()
+  foreach ($root in @(
+      'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+      'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+    if (-not (Test-Path $root)) { continue }
+    $installed += @(Get-ChildItem $root -ErrorAction SilentlyContinue |
+      ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+      Where-Object { $_.DisplayName -like 'Midad*' })
+  }
+  foreach ($app in $installed) {
+    $cmd = if ($app.QuietUninstallString) { $app.QuietUninstallString } else { "$($app.UninstallString) /quiet" }
+    Write-Host "clearing an installed copy first: $($app.DisplayName) $($app.DisplayVersion)"
+    Start-Process -FilePath cmd.exe -ArgumentList "/c $cmd" -Wait
+  }
   if (-not (Test-Path $UpgradeFromInstaller)) { throw "no installer at $UpgradeFromInstaller" }
   $oldHash = (Get-FileHash $UpgradeFromInstaller -Algorithm SHA256).Hash.ToLower()
   if ($oldHash -ne $UpgradeFromSha256.Trim().ToLower()) { throw "the previous installer is not the published one: $oldHash" }
