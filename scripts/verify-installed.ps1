@@ -221,7 +221,12 @@ $err = ''
 if ($errTask.Wait(5000)) { $err = $errTask.Result }
 Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
 if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
-if ($out -notmatch '"segments"') { throw "the installed app did not transcribe; stderr: $err" }
+if ($out -notmatch '"segments"') {
+  # The core answers in JSON lines, and a failure is one of them: quote what it
+  # actually said rather than only that nothing came back.
+  $said = @($out -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+  throw "the installed app did not transcribe. It said: $said (stderr: $err)"
+}
 
 # The transcript itself, parsed: a core that exits zero having transcribed
 # nothing is the failure this whole script exists to catch.
