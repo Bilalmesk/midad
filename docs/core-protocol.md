@@ -75,3 +75,30 @@ what it is checking. Both of these happened while writing the 0.1.7 gate:
   looks exactly like the upgrade being broken. Clear the machine before a test
   that depends on what is already installed, and when a step fails immediately,
   ask what the step before it left behind.
+
+## The install gate was proved once, against this class
+
+A gate that has only ever passed is not known to work. On 29 December 2026 the
+0.1.7 install gate was proved in both directions: green on the tag that shipped,
+and red on a build carrying the defect that shipped.
+
+The plant, if it needs repeating when the installer changes: cut a branch from
+the release commit, put 0.1.6 back exactly - `packaging/midad.wxs` installing the
+model and the tools flat into `INSTALLFOLDER`, `modelDirsIn` returning only
+`<exe>\models` and `<data>\models`, and the tolerant-search test removed so the
+tree is self-consistent the way 0.1.6's tree was - then `go vet ./...` and
+`go test ./...` in `core/` and confirm they pass, which is what makes it a
+plausible bad build rather than an obviously broken one. Push the branch and
+dispatch `build` on it with `version` set to the release version.
+
+It failed at step 23, the install gate, with:
+
+    the installed app did not transcribe. It said: ... error: the base model is
+    not downloaded yet
+
+Two earlier attempts are recorded because they looked like proofs and were not.
+Reverting only the resolver failed at step 8, Core tests - true, but it proves the
+tests cover the resolver, not that the gate catches a bad installer. Dropping the
+installer's `ComponentGroupRef` to `Models` failed at step 20, because WiX refuses
+to build a package with an orphaned component (WIX0267). A red at the wrong step
+is not the proof.
