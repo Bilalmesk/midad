@@ -262,9 +262,15 @@ while ((Get-Date) -lt $deadline) {
     $text = $lineTask.Result
     if ($null -eq $text) { break }
     $lines.Add($text)
-    $evt = ''
-    try { $evt = ($text | ConvertFrom-Json).event } catch {}
-    if ($evt -eq 'result' -or $evt -eq 'error' -or $evt -eq 'needs-model') { break }
+    $obj = $null
+    try { $obj = $text | ConvertFrom-Json } catch {}
+    if ($obj) {
+      # A reply to a request carries id; an event a job emits does not. The first
+      # result after a transcribe is the acknowledgement {"job":"j1","queued":0},
+      # not the transcript.
+      if ($obj.event -eq 'error' -or $obj.event -eq 'needs-model') { break }
+      if ($obj.event -eq 'result' -and -not $obj.id) { break }
+    }
     $lineTask = $sr.ReadLineAsync()
   }
   if ($core.HasExited -and $lineTask.IsCompleted) { break }
@@ -299,7 +305,7 @@ foreach ($line in ($out -split "`n")) {
 # The transcript rides in the result of a result event, not at the top level:
 # reading the envelope's own fields found nothing and reported "no segments" for
 # a transcription that had in fact finished.
-$tr = $events | Where-Object { $_.event -eq 'result' -and $_.result -and @($_.result.segments).Count -ge 1 } | Select-Object -Last 1
+$tr = $events | Where-Object { $_.event -eq 'result' -and -not $_.id -and $_.result -and @($_.result.segments).Count -ge 1 } | Select-Object -Last 1
 if (-not $tr) {
   $said = @($events | ForEach-Object {
       if ($_.error) { "error: $($_.error)" }

@@ -26,7 +26,10 @@ Every line is a `Response`:
 ```
 
 Only `event` is always present. `id` is set on replies to a request, and is
-absent on events a job emits on its own. `job` names the job the event belongs
+absent on events a job emits on its own. That is the only thing telling the two
+apart, and it matters: the first `result` after a `transcribe` is the
+acknowledgement `{"id":1,"event":"result","result":{"job":"j1","queued":0}}`, and
+the transcript arrives later as a `result` with `job` set and no `id`. `job` names the job the event belongs
 to. `percent` is 0 to 99 while a job is working and 100 only when it is done
 (`set` caps at 99, `setFinal` allows 100).
 
