@@ -352,3 +352,7 @@ if ($upgrading) {
 # ------------------------------------------------------------------- tidy up
 Get-Process midad-shell, midad-core -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Write-Host "`nThe installed app does what the tree does: a window, no console, and a transcript."
+# The last native command here is taskkill, which exits 128 when there was
+# nothing left to kill - and the caller reads $LASTEXITCODE. Say the answer
+# rather than leaving it to whatever ran last.
+exit 0
