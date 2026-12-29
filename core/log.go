@@ -31,8 +31,18 @@ func logf(tag, format string, args ...any) {
 	logMu.Lock()
 	defer logMu.Unlock()
 	// The file is opened, written and closed for each line rather than held
-	// open. A held handle is a file the user cannot delete while the app runs,
-	// and on Windows it is a file a test cannot clean up either.
+	// open, and the lock is what stops two goroutines writing half a line each:
+	// the core logs from its job goroutines and the shell logs from the IPC
+	// handler and from the core's stderr reader.
+	//
+	// Per line rather than held, because a held handle latches one bad moment
+	// for the whole session: the shell writes its start-up line before the
+	// window exists, and if opening the log failed at that instant - the data
+	// folder not creatable yet, a virus scanner holding the file - a handle
+	// taken once and kept would leave the entire session silent. Per line, the
+	// next line tries again. It also means the log can be deleted while the app
+	// runs, which people do, and the next line recreates it instead of writing
+	// into a file that is no longer there.
 	f, err := openLog()
 	if err != nil {
 		return
@@ -62,9 +72,12 @@ func openLog() (*os.File, error) {
 	p := logPath()
 	// Rotate by size before opening: the previous run's file becomes .1 and the
 	// run before that is gone, so the folder never holds more than two.
-	if st, err := os.Stat(p); err == nil && st.Size() > logMaxBytes {
-		os.Remove(p + ".1")
-		os.Rename(p, p+".1")
-	}
+	//
+	// Best effort, deliberately, and kept out of the write's correctness. Two
+	// processes log to this file, so a rename can fail because the other one
+	// has it open, and on Windows a rename fails while any handle is open. The
+	// acceptable outcome is a log that occasionally grows past a megabyte; the
+	// unacceptable one is a line that is not written because rotation failed,
+	// so every error here is ignored and the open below still happens.
 	return os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -154,10 +155,31 @@ func TestHumanSizeReadsAsMegabytes(t *testing.T) {
 func TestLogDoesNotHoldTheFileOpen(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIDAD_DATA_DIR", dir)
-	logf("test", "a line that must not keep the file open")
-	if _, err := os.Stat(filepath.Join(dir, "midad.log")); err != nil {
+	logPath := filepath.Join(dir, "midad.log")
+
+	logf("test", "the first line")
+	if _, err := os.Stat(logPath); err != nil {
 		t.Fatalf("the log line was not written: %v", err)
 	}
+
+	// The case that happens on his machine: he deletes the log while the app is
+	// running. On Windows that delete fails outright if the file is held open,
+	// which is the failure this guards; on Linux it succeeds either way, so the
+	// line after it is what proves the file was really closed.
+	if err := os.Remove(logPath); err != nil {
+		t.Fatalf("the log could not be deleted while the app was running: %v", err)
+	}
+	logf("test", "the second line")
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("the log was not recreated by the next line: %v", err)
+	}
+	if !strings.Contains(string(data), "the second line") {
+		t.Fatalf("the recreated log does not hold the second line: %q", data)
+	}
+
+	// And the folder goes afterwards, which is how the CI run reddened with
+	// every assertion passing.
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatalf("the log folder could not be removed after logging: %v", err)
 	}
