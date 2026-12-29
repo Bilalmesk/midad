@@ -15,6 +15,12 @@ a version by hand.
    downloads it, not for us: what changed, what he will see, and anything he has
    to do.
 
+   The notes cover everything fixed on `main` since the last tag, including the
+   small cosmetic ones. 0.1.6 shipped with a model download bar that stopped at
+   99 per cent and then flipped to done; the fix (`setFinal`) went in hours
+   after the tag, so the release notes do not mention it and the only way to know
+   is to see it. 0.1.7's notes say it: found, fixed, gone.
+
 ## When the build passes and the publish step fails
 
 This has happened: the whole pipeline succeeded, the release was created, the exe
