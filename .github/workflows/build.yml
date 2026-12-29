@@ -132,13 +132,31 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip'
-          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          # The release is tagged "latest" and the asset names carry that word, so
+          # the path names the tag rather than asking GitHub for "the latest
+          # release" - which resolves to a different release and answered 404 on
+          # 29 December, failing the build before it built anything.
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+          $ok = $false
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip -MaximumRedirection 10
+              if ((Get-Item ffmpeg.zip).Length -lt 100MB) { throw "the download is $((Get-Item ffmpeg.zip).Length) bytes, not an archive" }
+              $ok = $true
+              break
+            } catch {
+              Write-Host "attempt $i failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (10 * $i)
+            }
+          }
+          if (-not $ok) { throw "could not fetch ffmpeg from $url" }
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
           $bin = Get-ChildItem -Path ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           $probe = Get-ChildItem -Path ffmpeg -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          if (-not $bin -or -not $probe) { throw 'the ffmpeg archive has no ffmpeg.exe or ffprobe.exe' }
           Copy-Item $bin.FullName dist/app/tools/
           Copy-Item $probe.FullName dist/app/tools/
+          & dist/app/tools/ffmpeg.exe -version | Select-Object -First 1
 
       - name: Fetch the bundled model
         shell: pwsh
