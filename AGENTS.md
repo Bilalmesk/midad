@@ -61,3 +61,23 @@ Arabic runs on Cohere through transcribe.cpp, everything else on whisper.cpp,
 behind one call that returns text plus word times (`runCohere`, `runWhisper`).
 A new feature belongs in the shared pipeline, not in either engine.
 
+## Two red jobs that look the same
+
+A red job means one of two things, and they look identical from outside: the
+check was wrong, or the code was. On 29 December a model-download check failed
+because it asserted on a progress value between 1 and 99, which on a fast runner
+never appears - the check was measuring the clock. After the check was fixed to
+wait for the line that cannot arrive early, it failed again on the same step, and
+this time the log said `"percent":99,"detail":"done"`: the check was right and
+the core was wrong.
+
+So: read the log line before widening the check. The temptation after the first
+kind of failure is to assume the second is the same kind, loosen the assertion,
+and hide the bug the tightened check had just found.
+
+The code half of that pair: `Job.set` caps progress at 99 on purpose, so a job
+never reads 100 per cent while it is still working. A stage that is finished but
+not exited - a download whose file is renamed into place - uses `Job.setFinal`,
+which allows 100. If a new stage shows a bar, a spinner or an ETA, decide which
+of the two it is; at the boundary, "99 and still going" and "99 and done" are
+different facts.
