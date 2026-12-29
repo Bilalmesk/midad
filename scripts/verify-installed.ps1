@@ -15,7 +15,12 @@ param(
   [Parameter(Mandatory = $true)][string]$Installer,
   [Parameter(Mandatory = $true)][string]$ExpectedSha256,
   [Parameter(Mandatory = $true)][string]$Fixture,
-  [Parameter(Mandatory = $true)][string]$OutDir
+  [Parameter(Mandatory = $true)][string]$OutDir,
+  # Optional: install this release first, then upgrade over it with -Installer.
+  # Nobody uninstalls before an upgrade, so the interesting layout is the one
+  # that comes out of the two installers, not the one a fresh install makes.
+  [string]$UpgradeFromInstaller = '',
+  [string]$UpgradeFromSha256 = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +35,56 @@ $want = $ExpectedSha256.Trim().ToLower()
 if (-not $want) { throw 'no expected sha256 was given, so this check cannot tell this installer from any other' }
 if ($hash -ne $want) { throw "the installer is not the published one: $hash, expected $want" }
 Write-Host "$(Split-Path $Installer -Leaf): $((Get-Item $Installer).Length) bytes, sha256 $hash"
+
+# ------------------------------------------------------- what he has already
+$upgrading = [bool]$UpgradeFromInstaller
+if ($upgrading) {
+  Step 'the release he already has'
+  if (-not (Test-Path $UpgradeFromInstaller)) { throw "no installer at $UpgradeFromInstaller" }
+  $oldHash = (Get-FileHash $UpgradeFromInstaller -Algorithm SHA256).Hash.ToLower()
+  if ($oldHash -ne $UpgradeFromSha256.Trim().ToLower()) { throw "the previous installer is not the published one: $oldHash" }
+  $p0 = Start-Process -FilePath $UpgradeFromInstaller -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+  if ($p0.ExitCode -ne 0 -and $p0.ExitCode -ne 3010) { throw "the previous release failed to install: $($p0.ExitCode)" }
+  $oldDir = Join-Path $env:LOCALAPPDATA 'Midad'
+  Write-Host 'what the old release put on disk:'
+  Get-ChildItem -Recurse $oldDir | ForEach-Object { Write-Host "  $($_.FullName.Substring($oldDir.Length)) $($_.Length)" }
+
+  # The old build's own answer about its models, so the upgrade is measured
+  # against something: if it already found the model, this run would prove
+  # nothing about the fix.
+  $oldCore = Join-Path $oldDir 'midad-core.exe'
+  $psi0 = New-Object System.Diagnostics.ProcessStartInfo
+  $psi0.FileName = $oldCore
+  $psi0.RedirectStandardInput = $true
+  $psi0.RedirectStandardOutput = $true
+  $psi0.RedirectStandardError = $true
+  $psi0.UseShellExecute = $false
+  $psi0.WorkingDirectory = $oldDir
+  $before = [System.Diagnostics.Process]::Start($psi0)
+  $before.StandardInput.WriteLine((ConvertTo-Json @{ id = 1; cmd = 'env' } -Compress))
+  $before.StandardInput.Flush()
+  $bsb = New-Object System.Text.StringBuilder
+  $bbuf = New-Object char[] 65536
+  $btask = $before.StandardOutput.ReadAsync($bbuf, 0, $bbuf.Length)
+  $bdeadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $bdeadline) {
+    if ($btask.Wait(500)) {
+      $n = $btask.Result
+      if ($n -eq 0) { break }
+      [void]$bsb.Append($bbuf, 0, $n)
+      if ($bsb.ToString() -match '"models"') { break }
+      $btask = $before.StandardOutput.ReadAsync($bbuf, 0, $bbuf.Length)
+    }
+  }
+  try { $before.StandardInput.Close() } catch {}
+  & taskkill /T /F /PID $before.Id 2>&1 | Out-Null
+  $envLine = ($bsb.ToString() -split "`n" | Where-Object { $_ -match '"models"' } | Select-Object -Last 1)
+  if (-not $envLine) { throw 'the previous release did not answer with its model list' }
+  $beforeModels = ($envLine | ConvertFrom-Json).result.models
+  $baseBefore = $beforeModels | Where-Object { $_.name -eq 'base' }
+  Write-Host "the old release says base is downloaded=$($baseBefore.downloaded) path='$($baseBefore.path)' while $(Join-Path $oldDir 'ggml-base.bin') is $([bool](Test-Path (Join-Path $oldDir 'ggml-base.bin')))"
+  if ($baseBefore.downloaded) { throw 'the previous release already found its model, so this upgrade would prove nothing' }
+}
 
 # -------------------------------------------------------------- the install
 Step 'it installs the way he would'
@@ -243,6 +298,27 @@ foreach ($word in $expect) { if ($flat -notmatch "\b$word\b") { $missing += $wor
 if ($missing.Count -gt 0) { throw "the installed app's transcript is missing: $($missing -join ', ')" }
 Write-Host "transcript: $($tr.text.Trim())"
 Write-Host "model $($tr.model), engine $($tr.engine), $($tr.segments.Count) segments"
+
+# ------------------------------------------------- what the upgrade left behind
+if ($upgrading) {
+  Step 'nothing from the old layout is left lying beside the exe'
+  # 0.1.6 kept the model, ffmpeg and whisper in the install root. If the old
+  # product's uninstall did not take them away, they are dead weight for the
+  # life of the install, and the release notes have to say so - so they are
+  # counted rather than assumed.
+  $stale = @()
+  foreach ($name in @('ggml-base.bin', 'ffmpeg.exe', 'ffprobe.exe', 'whisper-cli.exe')) {
+    $path = Join-Path $dir $name
+    if (Test-Path $path) { $stale += (Get-Item $path) }
+  }
+  $bytes = ($stale | Measure-Object -Property Length -Sum).Sum
+  Get-ChildItem -Recurse $dir | ForEach-Object { Write-Host "  $($_.FullName.Substring($dir.Length)) $($_.Length)" }
+  if ($stale.Count -gt 0) {
+    throw "the upgrade left $($stale.Name -join ', ') in the install root, $bytes bytes nothing will ever read again"
+  }
+  if (-not (Test-Path (Join-Path $dir 'models\ggml-base.bin'))) { throw 'the upgrade did not put the model in models\' }
+  Write-Host 'the upgrade replaced the flattened layout with the one the app expects'
+}
 
 # ------------------------------------------------------------------- tidy up
 Get-Process midad-shell, midad-core -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

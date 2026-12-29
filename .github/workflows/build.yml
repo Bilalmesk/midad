@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Build as this x.y.z without tagging, to gate a release before the tag exists (empty builds 0.0.0)
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -31,7 +36,10 @@ jobs:
         shell: pwsh
         run: |
           $ref = "${{ github.ref }}"
-          if ($ref -like 'refs/tags/v*') { $v = "${{ github.ref_name }}".Substring(1) } else { $v = '0.0.0' }
+          $asked = '${{ inputs.version }}'.Trim()
+          if ($ref -like 'refs/tags/v*') { $v = "${{ github.ref_name }}".Substring(1) }
+          elseif ($asked) { $v = $asked.TrimStart('v') }
+          else { $v = '0.0.0' }
           if ($v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "the tag is not a x.y.z version: $v" }
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "version $v"
@@ -241,6 +249,30 @@ jobs:
           & "$PWD\scripts\verify-installed.ps1" -Installer $setup[0].FullName -ExpectedSha256 $hash -Fixture "$PWD\testdata\offline-speech.wav" -OutDir "$PWD\installed"
           if ($LASTEXITCODE -ne 0) { throw "the installed app failed its check (exit $LASTEXITCODE)" }
 
+      # He will not uninstall: he will run the new installer over the old one.
+      # 0.1.6 left a flattened copy of the model, ffmpeg and whisper in the
+      # install root, and the new installer puts its own under models\ and
+      # tools\ - so this installs the previous release first, upgrades over it,
+      # and fails if the old layout is still lying there or the model no longer
+      # resolves afterwards.
+      - name: Upgrade over the previous release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prevTag = 'v0.1.6'
+          $prevHash = '51480bc03b790471955714004b31becb0fcc810b27f70109601ab4b23c6f59c4'
+          $prevName = "Midad-$($prevTag.TrimStart('v'))-Setup.exe"
+          $prev = Join-Path $env:RUNNER_TEMP $prevName
+          curl.exe -sSL -o $prev "https://github.com/Bilalmesk/midad/releases/download/$prevTag/$prevName"
+          if (-not (Test-Path $prev)) { throw "could not fetch the previous release $prevTag" }
+          $setup = @(Get-ChildItem dist -Filter 'Midad-*-Setup.exe')
+          if ($setup.Count -ne 1) { throw "expected one installer in dist, found $($setup.Count)" }
+          $hash = (Get-FileHash $setup[0].FullName -Algorithm SHA256).Hash.ToLower()
+          New-Item -ItemType Directory -Force -Path installed-upgrade | Out-Null
+          & "$PWD\scripts\verify-installed.ps1" -Installer $setup[0].FullName -ExpectedSha256 $hash -Fixture "$PWD\testdata\offline-speech.wav" -OutDir "$PWD\installed-upgrade" -UpgradeFromInstaller $prev -UpgradeFromSha256 $prevHash
+          if ($LASTEXITCODE -ne 0) { throw "the upgrade failed its check (exit $LASTEXITCODE)" }
+
       # The model download, proved through the app's own core on Windows: a
       # progress line arrives, the file lands where the app looks for it, and
       # Remove gives the space back. This is the half of the 0.1.5 report that
@@ -412,6 +444,7 @@ jobs:
             dist/Midad-*-Setup.exe
             dist/midad-*-x64.msi
             installed/installed-window.png
+            installed-upgrade/upgrade-*.png
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
