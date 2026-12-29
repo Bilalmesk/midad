@@ -276,20 +276,28 @@ $err = ''
 if ($errTask.Wait(5000)) { $err = $errTask.Result }
 Write-Host "processes it started: $(($children.Keys | Sort-Object) -join ', ')"
 if ($badWindows.Count -gt 0) { throw "console windows appeared while it transcribed: $($badWindows -join ', ')" }
-if ($out -notmatch '"segments"') {
-  # The core answers in JSON lines, and a failure is one of them: quote what it
-  # actually said rather than only that nothing came back.
-  $said = @($out -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
-  throw "the installed app did not transcribe. It said: $said (stderr: $err)"
+# The core answers in JSON lines. Read them as events rather than trusting one
+# substring: a job that fails says so in one of them, and that sentence is the
+# whole diagnosis.
+$events = @()
+foreach ($line in ($out -split "`n")) {
+  $t = $line.Trim()
+  if (-not $t.StartsWith('{')) { continue }
+  try { $events += ($t | ConvertFrom-Json) } catch {}
 }
-
-# The transcript itself, parsed: a core that exits zero having transcribed
-# nothing is the failure this whole script exists to catch.
-$line = ($out -split "`n" | Where-Object { $_ -match '"segments"' } | Select-Object -Last 1)
-$tr = $line | ConvertFrom-Json
-if (-not $tr.segments -or $tr.segments.Count -lt 1) { throw "the transcript has no segments: $line" }
-if (-not $tr.text) { throw "the transcript is empty: $line" }
-if (-not $tr.model) { throw "the transcript does not say which model produced it: $line" }
+$tr = $events | Where-Object { $_.segments -and @($_.segments).Count -ge 1 } | Select-Object -Last 1
+if (-not $tr) {
+  $said = @($events | ForEach-Object {
+      if ($_.error) { "error: $($_.error)" }
+      elseif ($_.event) { "$($_.event): $($_.detail)" }
+    })
+  $logTail = ''
+  $log = Join-Path $env:APPDATA 'Midad\midad.log'
+  if (Test-Path $log) { $logTail = (Get-Content $log -Tail 15) -join ' | ' }
+  throw "the installed app did not transcribe. It said: $($said -join '; ') :: log: $logTail"
+}
+if (-not $tr.text) { throw "the transcript is empty: $($tr | ConvertTo-Json -Compress)" }
+if (-not $tr.model) { throw "the transcript does not say which model produced it" }
 if ($tr.engine -notmatch 'whisper') { throw "the transcript came from '$($tr.engine)', not the speech engine" }
 $flat = ($tr.text.ToLower() -replace '[^\p{L}\s]', ' ')
 $expect = @('marina', 'bought', 'three', 'lemons', 'and', 'a', 'copper', 'kettle', 'on', 'thursday', 'morning')
