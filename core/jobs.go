@@ -36,6 +36,22 @@ func (j *Job) set(stage string, percent int, detail string) {
 	if percent > 99 {
 		percent = 99
 	}
+	j.emitProgress(stage, percent, detail)
+}
+
+// setFinal is for a stage that can honestly reach a hundred before the result:
+// a finished download has nothing left to do, unlike a transcription whose last
+// step is still saving. The cap in set is there so a job never reads 100 per
+// cent while it is still working, and a download that has renamed its file into
+// place is not still working.
+func (j *Job) setFinal(stage string, percent int, detail string) {
+	if percent > 100 {
+		percent = 100
+	}
+	j.emitProgress(stage, percent, detail)
+}
+
+func (j *Job) emitProgress(stage string, percent int, detail string) {
 	if percent < 0 {
 		percent = 0
 	}
@@ -431,7 +447,7 @@ func (q *jobQueue) runModel(ctx context.Context, job *Job) {
 	logf("job", "%s download %s", job.ID, name)
 	job.set("download", 0, "downloading the "+name+" model")
 	err := downloadModel(ctx, name, func(p int, detail string) {
-		job.set("download", p, detail)
+		job.setFinal("download", p, detail)
 	})
 	if err != nil {
 		if ctx.Err() != nil {
